@@ -160,6 +160,8 @@ export const zhCN = {
     clipboardHotkey: '剪贴板优化快捷键',
     clipboardHotkeyHint: '优化剪贴板内容并写回剪贴板，适用于终端等选区不可靠场景',
     apiKey: 'API Key',
+    showApiKey: '显示 API Key',
+    hideApiKey: '隐藏 API Key',
     baseUrl: '服务地址',
     model: '模型',
     thinkingMode: '推理模式',

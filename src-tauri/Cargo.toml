@@ -1,6 +1,6 @@
 [package]
 name = "promptx"
-version = "2.0.7"
+version = "2.0.8"
 description = "A lightweight AI prompt clipboard tool"
 authors = ["PromptX Team"]
 edition = "2021"
@@ -31,8 +31,8 @@ fs4 = "0.12"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }
-# API Key 安全存储：Windows 凭据管理器
-keyring = "3"
+# API Key 安全存储：Windows 凭据管理器（keyring v3 无默认后端，不开启 windows-native 会退化为纯内存 mock，重启即丢失）
+keyring = { version = "3", features = ["windows-native"] }
 # Native Messaging 主机注册表写入（HKCU）
 winreg = "0.56"
 

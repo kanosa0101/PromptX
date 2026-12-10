@@ -160,6 +160,8 @@ export const en = {
     clipboardHotkey: 'Clipboard optimize hotkey',
     clipboardHotkeyHint: 'Optimize clipboard content and write it back — for terminals and other apps where text selection is unreliable',
     apiKey: 'API Key',
+    showApiKey: 'Show API Key',
+    hideApiKey: 'Hide API Key',
     baseUrl: 'Service URL',
     model: 'Model',
     thinkingMode: 'Reasoning mode',

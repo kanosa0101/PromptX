@@ -20,6 +20,10 @@ const SERVICE: &str = "PromptX";
 #[cfg(target_os = "windows")]
 const USER: &str = "ai_api_key";
 
+/// 串行化 Windows 凭据管理器访问：keyring-rs 文档注明同条目多线程并发读写不保序
+#[cfg(target_os = "windows")]
+static KEYCHAIN_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 /// Windows 凭据管理器实现
 #[cfg(target_os = "windows")]
 pub struct OsKeychainStore;
@@ -27,27 +31,49 @@ pub struct OsKeychainStore;
 #[cfg(target_os = "windows")]
 impl ApiKeyStore for OsKeychainStore {
     fn save(&self, key: &str) -> Result<(), String> {
-        keyring::Entry::new(SERVICE, USER)
+        let _guard = KEYCHAIN_LOCK.lock();
+        let result = keyring::Entry::new(SERVICE, USER)
             .and_then(|e| e.set_password(key))
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string());
+        if let Err(ref e) = result {
+            crate::commands::ai::debug_log(&format!(
+                "凭据管理器写入失败，将回退 data.json 存储: {}",
+                e
+            ));
+        }
+        result
     }
 
     fn load(&self) -> Result<Option<String>, String> {
-        let entry = keyring::Entry::new(SERVICE, USER).map_err(|e| e.to_string())?;
+        let _guard = KEYCHAIN_LOCK.lock();
+        let entry = keyring::Entry::new(SERVICE, USER).map_err(|e| {
+            let msg = e.to_string();
+            crate::commands::ai::debug_log(&format!("凭据管理器初始化失败: {}", msg));
+            msg
+        })?;
         match entry.get_password() {
             Ok(v) => Ok(Some(v)),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(e.to_string()),
+            Err(e) => {
+                let msg = e.to_string();
+                crate::commands::ai::debug_log(&format!("凭据管理器读取失败: {}", msg));
+                Err(msg)
+            }
         }
     }
 
     fn delete(&self) -> Result<(), String> {
+        let _guard = KEYCHAIN_LOCK.lock();
         let entry = keyring::Entry::new(SERVICE, USER).map_err(|e| e.to_string())?;
-        match entry.delete_credential() {
+        let result = match entry.delete_credential() {
             Ok(()) => Ok(()),
             Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(e.to_string()),
+        };
+        if let Err(ref e) = result {
+            crate::commands::ai::debug_log(&format!("凭据管理器删除失败: {}", e));
         }
+        result
     }
 }
 
@@ -75,9 +101,24 @@ pub fn keychain() -> OsKeychainStore {
     OsKeychainStore
 }
 
+/// 将 key 存入钥匙串并回读校验，确认可被持久化读回后才返回 true。
+/// 避免存储层静默丢弃时仍清空 data.json 明文而丢失密钥；
+/// 若钥匙串中已保存完全相同的 key，则跳过冗余写入直接返回 true。
+fn persist_key_verified(key: &str, store: &dyn ApiKeyStore) -> bool {
+    if let Ok(Some(existing)) = store.load() {
+        if existing == key {
+            return true;
+        }
+    }
+    if store.save(key).is_err() {
+        return false;
+    }
+    matches!(store.load(), Ok(Some(ref loaded)) if loaded == key)
+}
+
 /// update_settings 路径：把明文 key 从 Settings 中剥离到钥匙串。
 /// 成功后返回的 Settings 中 key 字段为空（持久化用）；
-/// 钥匙串不可用时原样返回（回退为随 data.json 明文存储）。
+/// 钥匙串不可用或回读校验失败时原样返回（回退为随 data.json 明文存储）。
 pub fn stash_api_key(
     mut settings: crate::models::Settings,
     store: &dyn ApiKeyStore,
@@ -87,18 +128,15 @@ pub fn stash_api_key(
         let _ = store.delete();
         return settings;
     }
-    match store.save(&settings.ai_api_key) {
-        Ok(()) => {
-            settings.ai_api_key = String::new();
-            settings
-        }
-        Err(_) => settings,
+    if persist_key_verified(&settings.ai_api_key, store) {
+        settings.ai_api_key = String::new();
     }
+    settings
 }
 
 /// get_settings 路径：把钥匙串中的 key 附加到返回值给前端。
-/// 钥匙串无值/不可用时保留 data.json 中的值（可能是旧版明文遗留，
-/// 将在下次保存设置时由 stash_api_key 完成迁移）。
+/// 钥匙串无值/不可用时保留 data.json 中的值（可能是旧版明文遗留或回退存储，
+/// 将在下次保存设置时由 stash_api_key 尝试迁移）。
 pub fn attach_api_key(
     mut settings: crate::models::Settings,
     store: &dyn ApiKeyStore,
@@ -118,7 +156,7 @@ pub fn migrate_plaintext_key(data: &mut crate::models::AppData, store: &dyn ApiK
     if data.settings.ai_api_key.is_empty() {
         return false;
     }
-    if store.save(&data.settings.ai_api_key).is_ok() {
+    if persist_key_verified(&data.settings.ai_api_key, store) {
         data.settings.ai_api_key = String::new();
         return true;
     }
@@ -131,10 +169,12 @@ mod tests {
     use crate::models::Settings;
     use std::sync::Mutex;
 
-    /// 内存实现（可注入故障）
+    /// 内存实现（可注入故障/静默丢弃/统计写入次数）
     struct MemStore {
         value: Mutex<Option<String>>,
         fail: bool,
+        volatile: bool,
+        save_calls: Mutex<usize>,
     }
 
     impl MemStore {
@@ -142,22 +182,38 @@ mod tests {
             MemStore {
                 value: Mutex::new(None),
                 fail: false,
+                volatile: false,
+                save_calls: Mutex::new(0),
             }
         }
         fn failing() -> Self {
             MemStore {
                 value: Mutex::new(None),
                 fail: true,
+                volatile: false,
+                save_calls: Mutex::new(0),
+            }
+        }
+        /// 模拟「写入返回 Ok(()) 但读不回来」的伪成功存储（类似无持久化的 mock store）
+        fn volatile() -> Self {
+            MemStore {
+                value: Mutex::new(None),
+                fail: false,
+                volatile: true,
+                save_calls: Mutex::new(0),
             }
         }
     }
 
     impl ApiKeyStore for MemStore {
         fn save(&self, key: &str) -> Result<(), String> {
+            *self.save_calls.lock().unwrap() += 1;
             if self.fail {
                 return Err("unavailable".to_string());
             }
-            *self.value.lock().unwrap() = Some(key.to_string());
+            if !self.volatile {
+                *self.value.lock().unwrap() = Some(key.to_string());
+            }
             Ok(())
         }
         fn load(&self) -> Result<Option<String>, String> {
@@ -241,5 +297,30 @@ mod tests {
 
         data.settings.ai_api_key = String::new();
         assert!(!migrate_plaintext_key(&mut data, &MemStore::new()));
+    }
+
+    #[test]
+    fn test_stash_keeps_plaintext_when_store_is_volatile() {
+        let store = MemStore::volatile();
+        let stashed = stash_api_key(settings_with_key("sk-volatile"), &store);
+        assert_eq!(
+            stashed.ai_api_key, "sk-volatile",
+            "钥匙串写入后回读校验失败时不得清空 data.json 明文"
+        );
+    }
+
+    #[test]
+    fn test_stash_skips_redundant_write_when_key_unchanged() {
+        let store = MemStore::new();
+        store.save("sk-same").unwrap();
+        assert_eq!(*store.save_calls.lock().unwrap(), 1);
+
+        let stashed = stash_api_key(settings_with_key("sk-same"), &store);
+        assert!(stashed.ai_api_key.is_empty());
+        assert_eq!(
+            *store.save_calls.lock().unwrap(),
+            1,
+            "相同 key 不应重复写钥匙串"
+        );
     }
 }

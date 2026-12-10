@@ -3,11 +3,15 @@
 use crate::commands::window;
 use crate::models::Settings;
 use crate::AppState;
+use parking_lot::Mutex;
 use tauri::State;
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::Code;
 use tauri_plugin_global_shortcut::Modifiers;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+/// 串行化设置更新（钥匙串写入 + data.json 保存），避免并发保存彼此覆盖或与钥匙串乱序
+static SETTINGS_UPDATE_LOCK: Mutex<()> = Mutex::new(());
 
 /// 解析快捷键字符串为 Shortcut 对象
 /// 格式: "Alt+Space", "Ctrl+K", "Shift+F1" 等
@@ -127,6 +131,14 @@ pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings, String
     .map_err(|e| e.to_string())
 }
 
+/// 保留由后端独立维护的设置字段，防止前端整体替换设置时用旧快照覆盖磁盘上的最新值
+fn merge_backend_managed_fields(mut incoming: Settings, existing: &Settings) -> Settings {
+    incoming.window_position = existing.window_position.clone();
+    incoming.nm_enabled = existing.nm_enabled;
+    incoming.extension_id = existing.extension_id.clone();
+    incoming
+}
+
 /// 更新设置（API Key 剥离到系统钥匙串后持久化；钥匙串不可用时回退明文）
 #[tauri::command]
 pub async fn update_settings(
@@ -134,40 +146,52 @@ pub async fn update_settings(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Settings, String> {
-    // 钥匙串写入 + 全量保存（含双 fsync）都在阻塞池执行
+    // 钥匙串写入 + 全量保存（含双 fsync）都在阻塞池串行执行
     let storage = state.storage.clone();
-    let (persisted, view) = tauri::async_runtime::spawn_blocking(move || {
+    let (old_settings, persisted, view) = tauri::async_runtime::spawn_blocking(move || {
+        let _update_guard = SETTINGS_UPDATE_LOCK.lock();
         let keychain = crate::services::secret::keychain();
-        let persisted = crate::services::secret::stash_api_key(settings, &keychain);
+        let stashed = crate::services::secret::stash_api_key(settings, &keychain);
 
         // 写锁作用域：必须在 apply_shortcuts 之前释放（其内部要拿读锁）
-        {
+        let (old_settings, persisted) = {
             let storage = storage.write();
             let mut data = storage.load().map_err(|e| e.to_string())?;
+            let old = data.settings.clone();
+            let next = merge_backend_managed_fields(stashed, &old);
 
-            data.settings = persisted.clone();
+            data.settings = next.clone();
             storage.save(data).map_err(|e| e.to_string())?;
-        }
+            (old, next)
+        };
 
         // 返回给前端的是带真实 key 的视图（与 get_settings 一致）
         let view = crate::services::secret::attach_api_key(persisted.clone(), &keychain);
-        Ok::<_, String>((persisted, view))
+        Ok::<_, String>((old_settings, persisted, view))
     })
     .await
     .map_err(|e| e.to_string())??;
 
-    // 应用窗口透明度
-    window::apply_opacity(&app, persisted.window_opacity);
-
-    // 应用开机自启设置
-    if persisted.launch_at_login {
-        let _ = app.autolaunch().enable();
-    } else {
-        let _ = app.autolaunch().disable();
+    // 仅在对应设置实际变化时才刷新透明度 / 自启动注册 / 全局快捷键
+    if (old_settings.window_opacity - persisted.window_opacity).abs() > f32::EPSILON {
+        window::apply_opacity(&app, persisted.window_opacity);
     }
 
-    // 统一重注册全部全局快捷键（含 AI 优化快捷键）
-    crate::apply_shortcuts(&app);
+    if old_settings.launch_at_login != persisted.launch_at_login {
+        if persisted.launch_at_login {
+            let _ = app.autolaunch().enable();
+        } else {
+            let _ = app.autolaunch().disable();
+        }
+    }
+
+    let hotkeys_changed = old_settings.global_hotkey != persisted.global_hotkey
+        || old_settings.optimize_hotkey != persisted.optimize_hotkey
+        || old_settings.clipboard_optimize_hotkey != persisted.clipboard_optimize_hotkey;
+    let any_hotkey_failed = crate::HOTKEY_STATUS.lock().iter().any(|(_, _, ok)| !*ok);
+    if hotkeys_changed || any_hotkey_failed {
+        crate::apply_shortcuts(&app);
+    }
 
     Ok(view)
 }
@@ -221,12 +245,44 @@ pub fn register_hotkey(
         })
         .map_err(|e| format!("注册快捷键失败: {}", e))?;
 
+    {
+        let mut guard = crate::HOTKEY_STATUS.lock();
+        if let Some(entry) = guard.iter_mut().find(|(name, _, _)| name == "窗口呼出") {
+            entry.1 = hotkey;
+            entry.2 = true;
+        }
+    }
+
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_merge_backend_managed_fields_preserves_disk_state() {
+        let existing = Settings {
+            window_position: Some(crate::models::Position { x: 120, y: 240 }),
+            nm_enabled: true,
+            extension_id: "abcdefghijklmnopqrstuvwxyzabcdef".to_string(),
+            ..Settings::default()
+        };
+        let incoming = Settings {
+            theme: "dark".to_string(),
+            window_position: None,
+            nm_enabled: false,
+            extension_id: String::new(),
+            ..Settings::default()
+        };
+
+        let merged = merge_backend_managed_fields(incoming, &existing);
+        assert_eq!(merged.theme, "dark");
+        let pos = merged.window_position.unwrap();
+        assert_eq!((pos.x, pos.y), (120, 240));
+        assert!(merged.nm_enabled);
+        assert_eq!(merged.extension_id, "abcdefghijklmnopqrstuvwxyzabcdef");
+    }
 
     #[test]
     fn test_parse_hotkey_alt_space() {

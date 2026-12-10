@@ -5,6 +5,23 @@ import { DEFAULT_SETTINGS } from '@/types'
 import { setLocale } from '@/i18n'
 import { isTauri } from '@/utils/isTauri'
 
+interface SettingsRuntime {
+  loadingPromise: Promise<void> | null
+  saveQueue: Promise<unknown>
+}
+
+// 挂在 store 实例外部，避免混入 Pinia $state 随 settings 序列化到后端
+const runtimeMap = new WeakMap<object, SettingsRuntime>()
+
+function getRuntime(store: object): SettingsRuntime {
+  let rt = runtimeMap.get(store)
+  if (!rt) {
+    rt = { loadingPromise: null, saveQueue: Promise.resolve() }
+    runtimeMap.set(store, rt)
+  }
+  return rt
+}
+
 export const useSettingsStore = defineStore('settings', {
   state: () => ({
     theme: 'system' as 'light' | 'dark' | 'system',
@@ -27,55 +44,76 @@ export const useSettingsStore = defineStore('settings', {
   }),
 
   actions: {
-    async loadSettings() {
-      try {
-        if (isTauri()) {
-          const settings = await invoke<Settings>('get_settings')
-          this.$patch(settings)
-        } else {
-          const cached = localStorage.getItem('promptx_settings')
-          if (cached) {
-            try {
-              this.$patch(JSON.parse(cached))
-            } catch {
+    loadSettings() {
+      const rt = getRuntime(this)
+      const run = async () => {
+        try {
+          if (isTauri()) {
+            const settings = await invoke<Settings>('get_settings')
+            this.$patch(settings)
+          } else {
+            const cached = localStorage.getItem('promptx_settings')
+            if (cached) {
+              try {
+                this.$patch(JSON.parse(cached))
+              } catch {
+                this.$patch(DEFAULT_SETTINGS)
+              }
+            } else {
               this.$patch(DEFAULT_SETTINGS)
             }
-          } else {
-            this.$patch(DEFAULT_SETTINGS)
           }
-        }
-        this.applyTheme()
-        setLocale(this.language)
-      } catch (error) {
-        console.error('Failed to load settings:', error)
-        this.$patch(DEFAULT_SETTINGS)
-        this.applyTheme()
-        setLocale(this.language)
-      }
-    },
-
-    async updateSettings(updates: Partial<Settings>) {
-      try {
-        if (isTauri()) {
-          // 后端 update_settings 要求完整 Settings 对象（整体替换），必须先合并出全量
-          const full: Settings = { ...this.$state, ...updates }
-          await invoke('update_settings', { settings: full })
-        } else {
-          const full = { ...this.$state, ...updates }
-          localStorage.setItem('promptx_settings', JSON.stringify(full))
-        }
-        this.$patch(updates)
-
-        if (updates.theme) {
           this.applyTheme()
-        }
-        if (updates.language) {
+          setLocale(this.language)
+        } catch (error) {
+          console.error('Failed to load settings:', error)
+          this.$patch(DEFAULT_SETTINGS)
+          this.applyTheme()
           setLocale(this.language)
         }
-      } catch (error) {
-        console.error('Failed to update settings:', error)
-        throw error
       }
+      const task = run().finally(() => {
+        if (rt.loadingPromise === task) {
+          rt.loadingPromise = null
+        }
+      })
+      rt.loadingPromise = task
+      return task
+    },
+
+    updateSettings(updates: Partial<Settings>): Promise<void> {
+      const rt = getRuntime(this)
+      const run = async () => {
+        if (rt.loadingPromise) {
+          await rt.loadingPromise
+        }
+        try {
+          if (isTauri()) {
+            // 后端 update_settings 要求完整 Settings 对象（整体替换），必须先合并出全量；
+            // 串行队列确保前一次 $patch 落地后再读 $state，防止并发保存用旧值冲掉刚写入的 API Key
+            const full: Settings = { ...this.$state, ...updates }
+            const saved = await invoke<Settings | undefined>('update_settings', { settings: full })
+            this.$patch(saved && typeof saved === 'object' ? saved : updates)
+          } else {
+            const full = { ...this.$state, ...updates }
+            localStorage.setItem('promptx_settings', JSON.stringify(full))
+            this.$patch(updates)
+          }
+
+          if (updates.theme) {
+            this.applyTheme()
+          }
+          if (updates.language) {
+            setLocale(this.language)
+          }
+        } catch (error) {
+          console.error('Failed to update settings:', error)
+          throw error
+        }
+      }
+      const next = rt.saveQueue.then(run, run)
+      rt.saveQueue = next.catch(() => {})
+      return next
     },
 
     async changeHotkey(newHotkey: string) {

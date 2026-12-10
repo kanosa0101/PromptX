@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.8（2026-12-10）
+
+### 修复
+
+- **桌面端重启后 API Key 丢失（P0）**：`keyring` v3 默认不启用平台凭据后端，未显式开启 `windows-native` 时会退化为纯内存 mock，导致 `stash_api_key` 清空 `data.json` 明文后仅保存在当次进程内存中，关机重启即丢失。现启用 `windows-native` 真正持久化到 Windows 凭据管理器，并增加写入后回读校验（校验失败自动回退 `data.json`，不再清空明文）
+- **设置保存并发竞态与字段覆盖**：前端 `settingsStore.updateSettings` 改为实例级串行队列并等待在途 `loadSettings` 完成，防止连续修改或关闭面板时用旧快照冲掉刚填写的 API Key；后端增加 `SETTINGS_UPDATE_LOCK` 与 `KEYCHAIN_LOCK` 串行保护，并在更新设置时保留 `window_position`、`nm_enabled`、`extension_id` 等后端维护字段
+
+### 优化
+
+- **AI 设置自动落盘与显隐切换**：桌面端与扩展端设置面板增加 400ms 输入防抖自动保存、`window blur` / `pagehide` / 卸载兜底刷盘与重复提交去重，避免输入后未失焦即隐藏窗口或关机丢失配置；新增 API Key 显示/隐藏切换按钮
+- 后端 `update_settings` 仅在透明度、开机自启或快捷键实际变化（或存在失败快捷键）时重应用系统设置，避免修改 API Key 时反复注销重注册全部全局快捷键；相同 Key 不重复写入凭据管理器
+
 ## 2.0.7（2026-11-12）
 
 ### 修复

@@ -61,7 +61,7 @@
         min="5"
         max="50"
         class="px-3 py-1.5 rounded border border-surface dark:border-surface-dark text-sm bg-transparent w-16 text-foreground dark:text-foreground-dark"
-        @change="saveSettings"
+        @change="saveSettings()"
       >
     </div>
 
@@ -82,13 +82,28 @@
 
       <div class="setting-item flex items-center justify-between py-1.5">
         <span class="setting-label text-sm text-foreground dark:text-foreground-dark">{{ t('aiSettings.apiKey') }}</span>
-        <input
-          v-model="aiApiKey"
-          type="password"
-          placeholder="sk-..."
-          class="w-40 px-2 py-1 rounded border border-surface dark:border-surface-dark text-sm bg-transparent text-foreground dark:text-foreground-dark"
-          @blur="saveSettings"
-        >
+        <div class="flex items-center w-40 px-2 py-1 rounded border border-surface dark:border-surface-dark gap-1">
+          <input
+            v-model="aiApiKey"
+            :type="showApiKey ? 'text' : 'password'"
+            placeholder="sk-..."
+            class="min-w-0 flex-1 text-sm bg-transparent text-foreground dark:text-foreground-dark outline-none"
+            @input="scheduleSaveSettings"
+            @change="saveSettings(true)"
+            @blur="saveSettings(true)"
+            @keydown.enter="saveSettings(true); ($event.target as HTMLElement)?.blur()"
+          >
+          <button
+            type="button"
+            class="shrink-0 text-xs text-muted hover:text-foreground dark:hover:text-foreground-dark leading-none"
+            :aria-label="showApiKey ? t('aiSettings.hideApiKey') : t('aiSettings.showApiKey')"
+            :title="showApiKey ? t('aiSettings.hideApiKey') : t('aiSettings.showApiKey')"
+            @mousedown.prevent
+            @click="showApiKey = !showApiKey"
+          >
+            {{ showApiKey ? '🙈' : '👁️' }}
+          </button>
+        </div>
       </div>
 
       <div class="setting-item flex items-center justify-between py-1.5">
@@ -98,7 +113,10 @@
           type="text"
           placeholder="https://api.deepseek.com"
           class="w-40 px-2 py-1 rounded border border-surface dark:border-surface-dark text-sm bg-transparent text-foreground dark:text-foreground-dark"
-          @blur="saveSettings"
+          @input="scheduleSaveSettings"
+          @change="saveSettings(true)"
+          @blur="saveSettings(true)"
+          @keydown.enter="saveSettings(true); ($event.target as HTMLElement)?.blur()"
         >
       </div>
 
@@ -109,7 +127,10 @@
           type="text"
           placeholder="deepseek-flash"
           class="w-40 px-2 py-1 rounded border border-surface dark:border-surface-dark text-sm bg-transparent text-foreground dark:text-foreground-dark"
-          @blur="saveSettings"
+          @input="scheduleSaveSettings"
+          @change="saveSettings(true)"
+          @blur="saveSettings(true)"
+          @keydown.enter="saveSettings(true); ($event.target as HTMLElement)?.blur()"
         >
       </div>
 
@@ -122,7 +143,7 @@
           v-model="optimizePreview"
           type="checkbox"
           class="w-4 h-4"
-          @change="saveSettings"
+          @change="saveSettings()"
         >
       </div>
 
@@ -133,7 +154,7 @@
             v-model="optimizeThinking"
             type="checkbox"
             class="w-4 h-4"
-            @change="saveSettings"
+            @change="saveSettings()"
           >
           {{ t('aiSettings.thinkingLabel') }}
         </label>
@@ -182,7 +203,9 @@
           rows="3"
           :placeholder="t('aiSettings.templatePlaceholder')"
           class="w-full mt-1 px-2 py-1 rounded border border-surface dark:border-surface-dark text-xs bg-transparent text-foreground dark:text-foreground-dark resize-none"
-          @blur="saveSettings"
+          @input="scheduleSaveSettings"
+          @change="saveSettings(false)"
+          @blur="saveSettings(false)"
         />
       </div>
 
@@ -345,7 +368,12 @@ import { DEFAULT_SETTINGS, DEFAULT_OPTIMIZE_TEMPLATE } from '@/types'
 import { OPTIMIZE_PRESETS } from '@shared/optimizePresets'
 
 onUnmounted(() => {
+  window.removeEventListener('pagehide', handlePanelHide)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   unsubscribeNm()
+  if (autoSaveTimer) {
+    saveSettings(true)
+  }
 })
 
 defineEmits<{
@@ -422,7 +450,7 @@ const copyExtensionId = async () => {
   }
 }
 
-// AI 优化设置（本地编辑，失焦保存）
+// AI 优化设置（本地编辑，输入防抖自动保存 + 失焦/关闭兜底）
 const aiBaseUrl = ref(DEFAULT_SETTINGS.aiBaseUrl)
 const aiApiKey = ref('')
 const aiModel = ref(DEFAULT_SETTINGS.aiModel)
@@ -430,8 +458,31 @@ const optimizeTemplate = ref(DEFAULT_SETTINGS.optimizeTemplate)
 const optimizeThinking = ref(false)
 const optimizePreview = ref(false)
 const isTestingAi = ref(false)
+const showApiKey = ref(false)
+let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+const clearAutoSaveTimer = () => {
+  if (autoSaveTimer) {
+    clearTimeout(autoSaveTimer)
+    autoSaveTimer = null
+  }
+}
+
+const handlePanelHide = () => {
+  if (autoSaveTimer) {
+    saveSettings(false)
+  }
+}
+
+const handleVisibilityChange = () => {
+  if (document.hidden && autoSaveTimer) {
+    saveSettings(false)
+  }
+}
 
 onMounted(async () => {
+  window.addEventListener('pagehide', handlePanelHide)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
   // 连接尝试放在面板打开时（用户主动操作路径），状态仍由后台连接事件驱动
   const data = await loadLocalAppData()
   theme.value = data.settings?.theme || 'system'
@@ -455,7 +506,16 @@ const saveLanguage = () => {
   saveSettings()
 }
 
-const saveSettings = async () => {
+const saveSettings = async (trimInputs = false) => {
+  clearAutoSaveTimer()
+  const baseUrl = aiBaseUrl.value.trim()
+  const apiKey = aiApiKey.value.trim()
+  const model = aiModel.value.trim()
+  if (trimInputs) {
+    aiBaseUrl.value = baseUrl
+    aiApiKey.value = apiKey
+    aiModel.value = model
+  }
   // 原子化读改写：只更新设置字段，空间/提示词保留锁内最新快照，
   // 避免覆盖 background 正在写入的 AI 优化历史
   await mutateAppData((data) => {
@@ -464,14 +524,21 @@ const saveSettings = async () => {
       theme: theme.value as ThemeSetting,
       language: language.value,
       maxResults: maxResults.value,
-      aiBaseUrl: aiBaseUrl.value,
-      aiApiKey: aiApiKey.value,
-      aiModel: aiModel.value,
+      aiBaseUrl: baseUrl,
+      aiApiKey: apiKey,
+      aiModel: model,
       optimizeTemplate: optimizeTemplate.value,
       optimizeThinking: optimizeThinking.value,
       optimizePreview: optimizePreview.value
     }
   })
+}
+
+const scheduleSaveSettings = () => {
+  clearAutoSaveTimer()
+  autoSaveTimer = setTimeout(() => {
+    saveSettings(false)
+  }, 400)
 }
 
 // 恢复默认优化模板：清空 = 使用内置默认（模板正文单源维护在 shared/types.ts）
@@ -480,9 +547,10 @@ const resetTemplate = () => {
   saveSettings()
 }
 
-// 把内置默认模板填入编辑框，便于在其基础上自定义（失焦后才保存）
+// 把内置默认模板填入编辑框，便于在其基础上自定义（输入防抖/失焦后保存）
 const fillDefaultTemplate = () => {
   optimizeTemplate.value = DEFAULT_OPTIMIZE_TEMPLATE
+  scheduleSaveSettings()
 }
 
 // 风格预设：选择即填入对应模板并立即保存（custom = 保留当前内容不动）
@@ -496,12 +564,13 @@ const applyPreset = () => {
   saveSettings()
 }
 
-// 测试 AI 连接（使用当前表单值，无需先保存）
+// 测试 AI 连接（自动同步当前表单值并测试）
 const handleTestAi = async () => {
   isTestingAi.value = true
   statusMessage.value = t('aiSettings.testingConn')
   try {
-    const reply = await testAiConnection(aiBaseUrl.value, aiApiKey.value, aiModel.value, optimizeThinking.value)
+    await saveSettings(true)
+    const reply = await testAiConnection(aiBaseUrl.value.trim(), aiApiKey.value.trim(), aiModel.value.trim(), optimizeThinking.value)
     statusMessage.value = t('aiSettings.testSuccess', { reply: reply.slice(0, 30) })
   } catch (err) {
     statusMessage.value = t('aiSettings.testFailed', { error: describeAiError(err, t) })

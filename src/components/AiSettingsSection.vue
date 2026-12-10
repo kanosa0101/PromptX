@@ -3,7 +3,7 @@
  * AI 快捷优化设置区块：服务配置 + 快捷键 + 推理模式 + 优化模板
  * 数据直接读写 settingsStore；状态提示通过 status 事件交由父级展示
  */
-import { ref, computed, watch, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { testAiConnection, describeAiError } from '@/services/ai'
@@ -28,7 +28,7 @@ const settingsStore = useSettingsStore()
 const optimizeHotkey = computed(() => settingsStore.optimizeHotkey)
 const clipboardOptimizeHotkey = computed(() => settingsStore.clipboardOptimizeHotkey)
 
-// AI 优化设置（本地编辑，失焦或变更即保存）
+// AI 优化设置（输入防抖自动保存 + 失焦/窗口隐藏/卸载兜底，防止未失焦即关机丢失）
 const aiBaseUrl = ref(settingsStore.aiBaseUrl)
 const aiApiKey = ref(settingsStore.aiApiKey)
 const aiModel = ref(settingsStore.aiModel)
@@ -36,31 +36,43 @@ const optimizeTemplate = ref(settingsStore.optimizeTemplate)
 const optimizeThinking = ref(settingsStore.optimizeThinking)
 const optimizePreview = ref(settingsStore.optimizePreview)
 const isTestingAi = ref(false)
+const showApiKey = ref(false)
 
-// 响应 store 加载后的异步更新（如钥匙串加载完附加 key）
+type TextAiField = 'aiBaseUrl' | 'aiApiKey' | 'aiModel' | 'optimizeTemplate'
+const AUTO_SAVE_DELAY_MS = 400
+const inflightValues: Partial<Record<TextAiField, string>> = {}
+let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+const clearAutoSaveTimer = () => {
+  if (autoSaveTimer) {
+    clearTimeout(autoSaveTimer)
+    autoSaveTimer = null
+  }
+}
+
+const syncFieldFromStore = (next: string, prev: string | undefined, localRef: { value: string }, trim = true) => {
+  const current = trim ? localRef.value.trim() : localRef.value
+  if (prev === undefined || current === prev) {
+    localRef.value = next
+  }
+}
+
+// 响应 store 加载后的异步更新（如钥匙串加载完附加 key），且不覆盖用户正在输入的未保存修改
 watch(
   () => settingsStore.aiApiKey,
-  (v) => {
-    if (v !== aiApiKey.value) aiApiKey.value = v
-  }
+  (next, prev) => syncFieldFromStore(next, prev, aiApiKey, true)
 )
 watch(
   () => settingsStore.aiBaseUrl,
-  (v) => {
-    if (v !== aiBaseUrl.value) aiBaseUrl.value = v
-  }
+  (next, prev) => syncFieldFromStore(next, prev, aiBaseUrl, true)
 )
 watch(
   () => settingsStore.aiModel,
-  (v) => {
-    if (v !== aiModel.value) aiModel.value = v
-  }
+  (next, prev) => syncFieldFromStore(next, prev, aiModel, true)
 )
 watch(
   () => settingsStore.optimizeTemplate,
-  (v) => {
-    if (v !== optimizeTemplate.value) optimizeTemplate.value = v
-  }
+  (next, prev) => syncFieldFromStore(next, prev, optimizeTemplate, false)
 )
 watch(
   () => settingsStore.optimizeThinking,
@@ -75,43 +87,100 @@ watch(
   }
 )
 
-// 保存单个 AI 设置项（失焦或回车触发）
-const saveAiField = (field: 'aiBaseUrl' | 'aiApiKey' | 'aiModel' | 'optimizeTemplate', value: string) => {
-  const trimmed = field === 'aiBaseUrl' || field === 'aiApiKey' || field === 'aiModel' ? value.trim() : value
-  settingsStore.updateSettings({ [field]: trimmed }).catch((error) => {
+const collectDirtyUpdates = (trimInputs: boolean) => {
+  const nextBaseUrl = aiBaseUrl.value.trim()
+  const nextApiKey = aiApiKey.value.trim()
+  const nextModel = aiModel.value.trim()
+  if (trimInputs) {
+    aiBaseUrl.value = nextBaseUrl
+    aiApiKey.value = nextApiKey
+    aiModel.value = nextModel
+  }
+
+  const candidates: Record<TextAiField, string> = {
+    aiBaseUrl: nextBaseUrl,
+    aiApiKey: nextApiKey,
+    aiModel: nextModel,
+    optimizeTemplate: optimizeTemplate.value,
+  }
+  const updates: Partial<Record<TextAiField, string>> = {}
+  for (const key of Object.keys(candidates) as TextAiField[]) {
+    const baseline = inflightValues[key] ?? settingsStore[key]
+    if (candidates[key] !== baseline) {
+      updates[key] = candidates[key]
+    }
+  }
+  return Object.keys(updates).length > 0 ? updates : null
+}
+
+const flushAiFields = async (trimInputs = false) => {
+  clearAutoSaveTimer()
+  const updates = collectDirtyUpdates(trimInputs)
+  if (!updates) return
+
+  const keys = Object.keys(updates) as TextAiField[]
+  for (const key of keys) {
+    inflightValues[key] = updates[key]
+  }
+  try {
+    await settingsStore.updateSettings(updates)
+  } finally {
+    for (const key of keys) {
+      if (inflightValues[key] === updates[key]) {
+        delete inflightValues[key]
+      }
+    }
+  }
+}
+
+const saveAiFields = (trimInputs = false) => {
+  flushAiFields(trimInputs).catch((error) => {
     emit('status', t('aiSettings.saveFailed', { error: error instanceof Error ? error.message : String(error) }))
   })
 }
 
-// 组件卸载时确保未失焦的修改落盘保存
-onUnmounted(() => {
-  if (
-    aiApiKey.value.trim() !== settingsStore.aiApiKey.trim() ||
-    aiBaseUrl.value.trim() !== settingsStore.aiBaseUrl.trim() ||
-    aiModel.value.trim() !== settingsStore.aiModel.trim() ||
-    optimizeTemplate.value !== settingsStore.optimizeTemplate
-  ) {
-    settingsStore
-      .updateSettings({
-        aiBaseUrl: aiBaseUrl.value.trim(),
-        aiApiKey: aiApiKey.value.trim(),
-        aiModel: aiModel.value.trim(),
-        optimizeTemplate: optimizeTemplate.value,
-      })
-      .catch(() => {})
+const scheduleAutoSave = () => {
+  clearAutoSaveTimer()
+  autoSaveTimer = setTimeout(() => {
+    saveAiFields(false)
+  }, AUTO_SAVE_DELAY_MS)
+}
+
+const handleWindowFocusLost = () => {
+  saveAiFields(false)
+}
+
+const handleVisibilityChange = () => {
+  if (document.hidden) {
+    saveAiFields(false)
   }
+}
+
+onMounted(() => {
+  window.addEventListener('blur', handleWindowFocusLost)
+  window.addEventListener('pagehide', handleWindowFocusLost)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+})
+
+// 组件卸载时确保未失焦/防抖中的修改立即落盘保存
+onUnmounted(() => {
+  window.removeEventListener('blur', handleWindowFocusLost)
+  window.removeEventListener('pagehide', handleWindowFocusLost)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  flushAiFields(true).catch(() => {})
 })
 
 // 恢复默认优化模板：清空 = 使用内置默认（模板正文单源维护在 shared/types.ts）
 const resetTemplate = () => {
   optimizeTemplate.value = ''
-  saveAiField('optimizeTemplate', '')
+  saveAiFields(false)
   emit('status', t('aiSettings.templateReset'))
 }
 
-// 把内置默认模板填入编辑框，便于在其基础上自定义（失焦后才保存）
+// 把内置默认模板填入编辑框，便于在其基础上自定义（输入防抖/失焦后保存）
 const fillDefaultTemplate = () => {
   optimizeTemplate.value = DEFAULT_OPTIMIZE_TEMPLATE
+  scheduleAutoSave()
 }
 
 // 风格预设：选择即填入对应模板并立即保存（custom = 保留当前内容不动）
@@ -122,7 +191,7 @@ const applyPreset = () => {
   const preset = OPTIMIZE_PRESETS.find((p) => p.id === selectedPreset.value)
   if (!preset) return
   optimizeTemplate.value = preset.template
-  saveAiField('optimizeTemplate', preset.template)
+  saveAiFields(false)
 }
 
 // 切换推理模式（即时保存）
@@ -144,11 +213,7 @@ const handleTestAi = async () => {
   isTestingAi.value = true
   emit('status', t('aiSettings.testingConn'))
   try {
-    await settingsStore.updateSettings({
-      aiBaseUrl: aiBaseUrl.value.trim(),
-      aiApiKey: aiApiKey.value.trim(),
-      aiModel: aiModel.value.trim(),
-    })
+    await flushAiFields(true)
     const reply = await testAiConnection(
       aiBaseUrl.value.trim(),
       aiApiKey.value.trim(),
@@ -181,15 +246,28 @@ const handleTestAi = async () => {
 
     <div class="setting-item flex items-center justify-between py-1.5">
       <span class="setting-label text-sm text-foreground dark:text-foreground-dark">API Key</span>
-      <input
-        v-model="aiApiKey"
-        type="password"
-        placeholder="sk-..."
-        class="w-40 px-2 py-1 rounded border border-surface dark:border-surface-dark text-sm bg-transparent text-foreground dark:text-foreground-dark"
-        @change="saveAiField('aiApiKey', aiApiKey)"
-        @blur="saveAiField('aiApiKey', aiApiKey)"
-        @keydown.enter="saveAiField('aiApiKey', aiApiKey); ($event.target as HTMLElement)?.blur()"
-      >
+      <div class="flex items-center w-40 px-2 py-1 rounded border border-surface dark:border-surface-dark gap-1">
+        <input
+          v-model="aiApiKey"
+          :type="showApiKey ? 'text' : 'password'"
+          placeholder="sk-..."
+          class="min-w-0 flex-1 text-sm bg-transparent text-foreground dark:text-foreground-dark outline-none"
+          @input="scheduleAutoSave"
+          @change="saveAiFields(true)"
+          @blur="saveAiFields(true)"
+          @keydown.enter="saveAiFields(true); ($event.target as HTMLElement)?.blur()"
+        >
+        <button
+          type="button"
+          class="shrink-0 text-xs text-muted hover:text-foreground dark:hover:text-foreground-dark leading-none"
+          :aria-label="showApiKey ? t('aiSettings.hideApiKey') : t('aiSettings.showApiKey')"
+          :title="showApiKey ? t('aiSettings.hideApiKey') : t('aiSettings.showApiKey')"
+          @mousedown.prevent
+          @click="showApiKey = !showApiKey"
+        >
+          {{ showApiKey ? '🙈' : '👁️' }}
+        </button>
+      </div>
     </div>
 
     <div class="setting-item flex items-center justify-between py-1.5">
@@ -199,9 +277,10 @@ const handleTestAi = async () => {
         type="text"
         placeholder="https://api.deepseek.com"
         class="w-40 px-2 py-1 rounded border border-surface dark:border-surface-dark text-sm bg-transparent text-foreground dark:text-foreground-dark"
-        @change="saveAiField('aiBaseUrl', aiBaseUrl)"
-        @blur="saveAiField('aiBaseUrl', aiBaseUrl)"
-        @keydown.enter="saveAiField('aiBaseUrl', aiBaseUrl); ($event.target as HTMLElement)?.blur()"
+        @input="scheduleAutoSave"
+        @change="saveAiFields(true)"
+        @blur="saveAiFields(true)"
+        @keydown.enter="saveAiFields(true); ($event.target as HTMLElement)?.blur()"
       >
     </div>
 
@@ -212,9 +291,10 @@ const handleTestAi = async () => {
         type="text"
         placeholder="deepseek-flash"
         class="w-40 px-2 py-1 rounded border border-surface dark:border-surface-dark text-sm bg-transparent text-foreground dark:text-foreground-dark"
-        @change="saveAiField('aiModel', aiModel)"
-        @blur="saveAiField('aiModel', aiModel)"
-        @keydown.enter="saveAiField('aiModel', aiModel); ($event.target as HTMLElement)?.blur()"
+        @input="scheduleAutoSave"
+        @change="saveAiFields(true)"
+        @blur="saveAiFields(true)"
+        @keydown.enter="saveAiFields(true); ($event.target as HTMLElement)?.blur()"
       >
     </div>
 
@@ -304,8 +384,9 @@ const handleTestAi = async () => {
         rows="3"
         :placeholder="t('aiSettings.templatePlaceholder')"
         class="w-full mt-1 px-2 py-1 rounded border border-surface dark:border-surface-dark text-xs bg-transparent text-foreground dark:text-foreground-dark resize-none"
-        @change="saveAiField('optimizeTemplate', optimizeTemplate)"
-        @blur="saveAiField('optimizeTemplate', optimizeTemplate)"
+        @input="scheduleAutoSave"
+        @change="saveAiFields(false)"
+        @blur="saveAiFields(false)"
       />
     </div>
   </div>
