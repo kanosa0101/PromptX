@@ -19,6 +19,7 @@ import SpaceEditor from '@/components/SpaceEditor.vue'
 import ConfirmDialog from '@shared/components/ConfirmDialog.vue'
 import OptimizePreviewPanel from '@shared/ui/components/OptimizePreviewPanel.vue'
 import TemplateMarketPanel from '@shared/ui/components/TemplateMarketPanel.vue'
+import AppIcon from '@shared/ui/components/AppIcon.vue'
 import type { MarketTemplate } from '@shared/templateMarket'
 import { clearDraft } from '@shared/draft'
 import { check as checkForAppUpdate } from '@tauri-apps/plugin-updater'
@@ -276,8 +277,7 @@ const checkAppUpdate = async () => {
 
 // 初始化应用并注册键盘监听
 onMounted(async () => {
-  await promptStore.loadPrompts()
-  await settingsStore.loadSettings()
+  await Promise.all([promptStore.loadPrompts(), settingsStore.loadSettings()])
   await checkHotkeyStatus()
   await aiOptimizer.start()
   // 后台检查更新（不阻塞界面初始化）
@@ -300,44 +300,61 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <!-- 拖拽区域（不可见） -->
   <div
-    data-tauri-drag-region
-    class="fixed top-0 left-0 right-0 h-8 z-50"
-  />
-
-  <div
-    class="app-container min-h-screen bg-white dark:bg-background-dark text-foreground dark:text-foreground-dark"
+    class="app-container h-screen flex flex-col overflow-hidden rounded-xl bg-white dark:bg-background-dark text-foreground dark:text-foreground-dark border border-black/10 dark:border-white/10 shadow-2xl"
   >
+    <!-- 顶部微拖拽条（不遮挡右侧操作按钮） -->
+    <div
+      data-tauri-drag-region
+      class="h-1.5 w-full shrink-0 cursor-move"
+    />
+
     <!-- 系统通知横幅（快捷键冲突等，需手动关闭） -->
     <div
       v-if="uiStore.systemNotice"
-      class="animate-fade-in fixed top-8 left-2 right-2 z-50 flex items-start justify-between gap-2 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950 border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs shadow-lg"
+      class="animate-fade-in fixed top-4 left-3 right-3 z-50 flex items-start justify-between gap-2 px-3 py-2 rounded-lg bg-amber-50/95 dark:bg-amber-950/95 backdrop-blur border border-amber-300/80 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs shadow-lg"
     >
-      <span class="leading-snug">{{ uiStore.systemNotice }}</span>
+      <div class="flex items-start gap-1.5 min-w-0">
+        <AppIcon
+          name="alert-triangle"
+          :size="14"
+          class="shrink-0 mt-0.5"
+        />
+        <span class="leading-snug">{{ uiStore.systemNotice }}</span>
+      </div>
       <button
-        class="shrink-0 opacity-70 hover:opacity-100"
+        class="shrink-0 opacity-70 hover:opacity-100 p-0.5 rounded"
         @click="uiStore.clearSystemNotice"
       >
-        ✕
+        <AppIcon
+          name="close"
+          :size="13"
+        />
       </button>
     </div>
 
     <!-- 智能剪贴板候选横幅（未截取到选区但剪贴板有现有内容） -->
     <div
       v-if="uiStore.aiFallbackData"
-      class="animate-fade-in fixed top-8 left-2 right-2 z-50 p-3 rounded-lg bg-amber-50 dark:bg-amber-950 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs shadow-xl flex flex-col gap-2"
+      class="animate-fade-in fixed top-4 left-3 right-3 z-50 p-3 rounded-lg bg-amber-50/95 dark:bg-amber-950/95 backdrop-blur border border-amber-300/80 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs shadow-xl flex flex-col gap-2"
     >
       <div class="flex items-center justify-between font-medium">
         <span class="flex items-center gap-1.5">
-          <span>💡</span>
+          <AppIcon
+            name="lightbulb"
+            :size="14"
+            class="shrink-0 text-amber-500"
+          />
           <span>{{ t('optimizer.fallbackNotice', { count: uiStore.aiFallbackData.text.length }) }}</span>
         </span>
         <button
-          class="opacity-70 hover:opacity-100 p-0.5"
+          class="opacity-70 hover:opacity-100 p-0.5 rounded"
           @click="uiStore.clearAiFallback"
         >
-          ✕
+          <AppIcon
+            name="close"
+            :size="13"
+          />
         </button>
       </div>
       <div class="max-h-16 overflow-y-auto px-2 py-1 rounded bg-amber-100/60 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-mono text-[11px] truncate">
@@ -362,10 +379,14 @@ onUnmounted(() => {
     <!-- AI 优化错误横幅 -->
     <div
       v-if="uiStore.aiError"
-      class="animate-fade-in fixed top-8 left-2 right-2 z-50 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-red-50 dark:bg-red-950 border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 text-xs shadow-lg"
+      class="animate-fade-in fixed top-4 left-3 right-3 z-50 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-red-50/95 dark:bg-red-950/95 backdrop-blur border border-red-300/80 dark:border-red-800 text-red-700 dark:text-red-300 text-xs shadow-lg"
     >
       <div class="flex items-center gap-1.5 min-w-0 flex-1">
-        <span class="shrink-0">⚠️</span>
+        <AppIcon
+          name="alert-triangle"
+          :size="14"
+          class="shrink-0"
+        />
         <span class="leading-snug break-words">{{ uiStore.aiError }}</span>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
@@ -383,10 +404,13 @@ onUnmounted(() => {
           {{ t('optimizer.retry') }}
         </button>
         <button
-          class="shrink-0 opacity-70 hover:opacity-100 px-1"
+          class="shrink-0 opacity-70 hover:opacity-100 p-0.5 rounded"
           @click="uiStore.clearAiError"
         >
-          ✕
+          <AppIcon
+            name="close"
+            :size="13"
+          />
         </button>
       </div>
     </div>
@@ -394,10 +418,14 @@ onUnmounted(() => {
     <!-- AI 优化成功提示 -->
     <div
       v-if="uiStore.aiNotice"
-      class="animate-fade-in fixed top-8 left-2 right-2 z-50 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-green-50 dark:bg-green-950 border border-green-300 dark:border-green-800 text-green-700 dark:text-green-300 text-xs shadow-lg"
+      class="animate-fade-in fixed top-4 left-3 right-3 z-50 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-green-50/95 dark:bg-green-950/95 backdrop-blur border border-green-300/80 dark:border-green-800 text-green-700 dark:text-green-300 text-xs shadow-lg"
     >
       <div class="flex items-center gap-2 min-w-0 flex-1">
-        <span class="shrink-0">✓</span>
+        <AppIcon
+          name="check-circle"
+          :size="14"
+          class="shrink-0"
+        />
         <span class="truncate leading-snug">{{ uiStore.aiNotice }}</span>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
@@ -417,10 +445,13 @@ onUnmounted(() => {
           {{ t('optimizer.restoreClipboard') }}
         </button>
         <button
-          class="shrink-0 opacity-70 hover:opacity-100 px-1"
+          class="shrink-0 opacity-70 hover:opacity-100 p-0.5 rounded"
           @click="uiStore.clearAiNotice"
         >
-          ✕
+          <AppIcon
+            name="close"
+            :size="13"
+          />
         </button>
       </div>
     </div>
@@ -428,15 +459,22 @@ onUnmounted(() => {
     <!-- AI 优化进行中（用户中途唤起窗口时可见，可取消） -->
     <div
       v-if="uiStore.aiOptimizing"
-      class="animate-fade-in fixed bottom-2 left-2 right-2 z-50 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-blue-50 dark:bg-blue-950 border border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs shadow-lg"
+      class="animate-fade-in fixed bottom-3 left-3 right-3 z-50 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-blue-50/95 dark:bg-blue-950/95 backdrop-blur border border-blue-300/80 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs shadow-lg"
     >
-      <div class="leading-snug min-w-0 flex-1">
-        <div>{{ t('app.aiOptimizing') }}</div>
-        <div
-          v-if="uiStore.aiStreamText"
-          class="text-xs opacity-70 truncate"
-        >
-          {{ uiStore.aiStreamText }}
+      <div class="flex items-start gap-2 min-w-0 flex-1">
+        <AppIcon
+          name="sparkles"
+          :size="14"
+          class="shrink-0 mt-0.5 animate-pulse"
+        />
+        <div class="leading-snug min-w-0 flex-1">
+          <div>{{ t('app.aiOptimizing') }}</div>
+          <div
+            v-if="uiStore.aiStreamText"
+            class="text-xs opacity-70 truncate"
+          >
+            {{ uiStore.aiStreamText }}
+          </div>
         </div>
       </div>
       <button
@@ -448,54 +486,63 @@ onUnmounted(() => {
     </div>
 
     <!-- 主界面 -->
-    <div v-if="!uiStore.showSettings && !uiStore.showPromptEditor && !(uiStore.showVariableForm && uiStore.currentPrompt) && !uiStore.showHelp && !uiStore.showTemplateMarket && !uiStore.showSpaceEditor">
+    <div
+      v-if="!uiStore.showSettings && !uiStore.showPromptEditor && !(uiStore.showVariableForm && uiStore.currentPrompt) && !uiStore.showHelp && !uiStore.showTemplateMarket && !uiStore.showSpaceEditor"
+      class="flex-1 min-h-0 flex flex-col"
+    >
       <SearchBar />
       <SpaceTabs />
       <ResultList />
       <StatusBar />
     </div>
 
-    <!-- 空间编辑器 -->
-    <SpaceEditor
-      v-if="uiStore.showSpaceEditor"
-      :space="uiStore.editingSpace"
-      @close="uiStore.closeSpaceEditor"
-    />
+    <!-- 次级功能面板（独立滚动区域，保持圆角外框完整） -->
+    <div
+      v-else
+      class="flex-1 min-h-0 overflow-y-auto"
+    >
+      <!-- 空间编辑器 -->
+      <SpaceEditor
+        v-if="uiStore.showSpaceEditor"
+        :space="uiStore.editingSpace"
+        @close="uiStore.closeSpaceEditor"
+      />
 
-    <!-- 帮助面板 -->
-    <HelpPanel
-      v-if="uiStore.showHelp"
-      @close="uiStore.closeHelp"
-    />
+      <!-- 帮助面板 -->
+      <HelpPanel
+        v-if="uiStore.showHelp"
+        @close="uiStore.closeHelp"
+      />
 
-    <!-- 模板库面板 -->
-    <TemplateMarketPanel
-      v-if="uiStore.showTemplateMarket"
-      @close="uiStore.closeTemplateMarket"
-      @import="handleMarketImport"
-    />
+      <!-- 模板库面板 -->
+      <TemplateMarketPanel
+        v-if="uiStore.showTemplateMarket"
+        @close="uiStore.closeTemplateMarket"
+        @import="handleMarketImport"
+      />
 
-    <!-- 变量表单 -->
-    <VariableForm
-      v-if="uiStore.showVariableForm"
-      :prompt="uiStore.currentPrompt"
-      @confirm="promptStore.outputWithVariables"
-      @cancel="uiStore.closeVariableForm"
-    />
+      <!-- 变量表单 -->
+      <VariableForm
+        v-if="uiStore.showVariableForm"
+        :prompt="uiStore.currentPrompt"
+        @confirm="promptStore.outputWithVariables"
+        @cancel="uiStore.closeVariableForm"
+      />
 
-    <!-- 设置面板 -->
-    <SettingsPanel
-      v-if="uiStore.showSettings"
-      @close="uiStore.hideSettings"
-    />
+      <!-- 设置面板 -->
+      <SettingsPanel
+        v-if="uiStore.showSettings"
+        @close="uiStore.hideSettings"
+      />
 
-    <!-- 提示词编辑器 -->
-    <PromptEditor
-      v-if="uiStore.showPromptEditor"
-      :prompt="uiStore.editingPrompt"
-      @save="handleSavePrompt"
-      @close="uiStore.closePromptEditor"
-    />
+      <!-- 提示词编辑器 -->
+      <PromptEditor
+        v-if="uiStore.showPromptEditor"
+        :prompt="uiStore.editingPrompt"
+        @save="handleSavePrompt"
+        @close="uiStore.closePromptEditor"
+      />
+    </div>
 
     <!-- AI 优化结果预览（optimizePreview 开启时） -->
     <OptimizePreviewPanel

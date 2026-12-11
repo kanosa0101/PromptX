@@ -1,200 +1,307 @@
 <template>
-  <div class="promptx-container">
-    <!-- 搜索栏 -->
-    <div class="search-bar">
-      <input
-        ref="searchInputRef"
-        v-model="localQuery"
-        type="text"
-        :placeholder="t('search.placeholder')"
-        class="search-input"
-        @input="onSearchInput"
-      >
-      <div class="flex gap-2 mt-2">
-        <button
-          class="btn btn-secondary text-xs"
-          @click="openEditor"
-        >
-          {{ t('app.newButton') }}
-        </button>
-        <button
-          class="btn btn-secondary text-xs"
-          @click="openSpaceEditor"
-        >
-          {{ t('app.newSpaceButton') }}
-        </button>
-        <button
-          class="btn btn-secondary text-xs"
-          @click="refreshSelection"
-        >
-          {{ t('app.refreshSelection') }}
-        </button>
-        <button
-          class="btn btn-secondary text-xs ml-auto"
-          :title="t('market.title')"
-          @click="openTemplateMarket"
-        >
-          📚
-        </button>
-        <button
-          class="btn btn-secondary text-xs"
-          :title="t('help.title')"
-          @click="openHelpPanel"
-        >
-          {{ t('app.helpButton') }}
-        </button>
-        <button
-          class="btn btn-secondary text-xs"
-          :title="t('common.settings')"
-          @click="openSettingsPanel"
-        >
-          {{ t('app.settingsButton') }}
-        </button>
-      </div>
-    </div>
-
-    <!-- 命名空间标签（可拖拽排序） -->
-    <div class="space-tabs">
-      <button
-        v-for="(space, index) in spaces"
-        :key="space.id"
-        :class="['space-tab', {
-          active: space.id === currentSpaceId,
-          'opacity-40': dragIndex === index,
-          'ring-2 ring-blue-400': dragOverIndex === index && dragIndex !== index
-        }]"
-        draggable="true"
-        :title="t('spaceTabs.dragToReorder')"
-        @click="selectSpace(space.id)"
-        @dragstart="onDragStart(index, $event)"
-        @dragover="onDragOver(index, $event)"
-        @drop="onDrop(index)"
-        @dragend="resetDragState"
-      >
-        {{ space.icon }} {{ space.name }}
-      </button>
-    </div>
-
-    <!-- 选中文本提示 -->
+  <div class="promptx-container bg-background-light dark:bg-background-dark text-foreground-light dark:text-foreground-dark">
     <div
-      v-if="pageSelection"
-      class="p-2 mx-2 bg-blue-50 dark:bg-blue-900/30 rounded text-sm"
+      v-if="!showSpaceEditor && !showSettings && !showHelp && !showTemplateMarket"
+      class="flex-1 min-h-0 flex flex-col"
     >
-      <span class="text-gray-500">{{ t('app.currentSelection') }}</span>
-      <span class="text-blue-600 dark:text-blue-300 ml-1">{{ truncate(pageSelection, 50) }}</span>
-    </div>
-
-    <!-- 结果列表 -->
-    <div class="result-list">
-      <template v-if="isLoading">
-        <div class="loading">
-          <div class="spinner" />
-        </div>
-      </template>
-      <template v-else-if="filteredPrompts.length === 0">
-        <div class="empty-state">
-          <p>{{ t('search.noResults') }}</p>
-          <p class="text-xs mt-2">
-            {{ t('search.createHint') }}
-          </p>
-        </div>
-      </template>
-      <template v-else>
-        <div
-          v-for="(prompt, index) in filteredPrompts"
-          :key="prompt.id"
-          :class="['prompt-item', { selected: index === selectedIndex }]"
-          @click="selectPrompt(index)"
-        >
-          <!-- 内容经 highlightMatches 转义（shared/search.ts，有 XSS 测试覆盖） -->
-          <!-- eslint-disable vue/no-v-html -->
-          <div
-            class="prompt-title"
-            v-html="highlightMatches(prompt.title, prompt.matches?.filter(m => m.key === 'title'))"
+      <!-- 搜索栏 -->
+      <div class="search-bar">
+        <div class="relative flex items-center">
+          <AppIcon
+            name="search"
+            :size="15"
+            class="absolute left-3 text-gray-400 pointer-events-none"
           />
-          <div
-            class="prompt-content"
-            v-html="highlightMatches(truncate(prompt.content, 60), prompt.matches?.filter(m => m.key === 'content'))"
-          />
-          <!-- eslint-enable vue/no-v-html -->
-          <div class="flex items-center justify-between gap-2">
-            <div class="prompt-tags min-w-0">
-              <span
-                v-for="tag in prompt.tags"
-                :key="tag"
-                class="tag"
-              >
-                {{ tag }}
-              </span>
-            </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button
-                class="text-sm leading-none transition-colors"
-                :class="prompt.favorite
-                  ? 'text-amber-400'
-                  : 'text-gray-400 dark:text-gray-500 hover:text-amber-400'"
-                :aria-label="prompt.favorite ? t('promptItem.unfavorite') : t('promptItem.favorite')"
-                :title="prompt.favorite ? t('promptItem.unfavorite') : t('promptItem.favoriteHint')"
-                @click.stop="toggleFavorite(prompt)"
-              >
-                {{ prompt.favorite ? '★' : '☆' }}
-              </button>
-              <span
-                class="text-xs text-gray-400 dark:text-gray-500"
-                :title="t('promptItem.createdAt', { date: prompt.createdAt })"
-              >
-                {{ formatDate(prompt.createdAt) }}
-              </span>
-            </div>
+          <input
+            ref="searchInputRef"
+            v-model="localQuery"
+            type="text"
+            :placeholder="t('search.placeholder')"
+            class="search-input pl-9"
+            @input="onSearchInput"
+          >
+        </div>
+        <div class="flex items-center gap-1.5 mt-2">
+          <button
+            class="btn btn-secondary inline-flex items-center gap-1 text-xs px-2.5 py-1.5"
+            @click="openEditor"
+          >
+            <AppIcon
+              name="plus"
+              :size="13"
+            />
+            <span>{{ t('app.newButton') }}</span>
+          </button>
+          <button
+            class="btn btn-secondary inline-flex items-center gap-1 text-xs px-2.5 py-1.5"
+            @click="openSpaceEditor"
+          >
+            <AppIcon
+              name="folder"
+              :size="13"
+            />
+            <span>{{ t('app.newSpaceButton') }}</span>
+          </button>
+          <button
+            class="btn btn-secondary inline-flex items-center gap-1 text-xs px-2.5 py-1.5"
+            @click="refreshSelection"
+          >
+            <AppIcon
+              name="refresh"
+              :size="12"
+            />
+            <span>{{ t('app.refreshSelection') }}</span>
+          </button>
+          <div class="ml-auto flex items-center gap-1">
+            <button
+              class="btn btn-secondary p-1.5 flex items-center justify-center"
+              :aria-label="t('market.title')"
+              :title="t('market.title')"
+              @click="openTemplateMarket"
+            >
+              <AppIcon
+                name="book-open"
+                :size="14"
+              />
+            </button>
+            <button
+              class="btn btn-secondary p-1.5 flex items-center justify-center"
+              :aria-label="t('help.title')"
+              :title="t('help.title')"
+              @click="openHelpPanel"
+            >
+              <AppIcon
+                name="help"
+                :size="14"
+              />
+            </button>
+            <button
+              class="btn btn-secondary p-1.5 flex items-center justify-center"
+              :aria-label="t('common.settings')"
+              :title="t('common.settings')"
+              @click="openSettingsPanel"
+            >
+              <AppIcon
+                name="settings"
+                :size="14"
+              />
+            </button>
           </div>
         </div>
-      </template>
-    </div>
+      </div>
 
-    <!-- AI 优化进行中（Side Panel 打开时由 background 推送） -->
-    <div
-      v-if="aiOptimizing"
-      class="mx-2 my-1 px-3 py-2 rounded-lg bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs"
-    >
-      <div>{{ t('app.aiOptimizing') }}</div>
+      <!-- 命名空间标签（可拖拽排序） -->
+      <div class="space-tabs">
+        <button
+          v-for="(space, index) in spaces"
+          :key="space.id"
+          :class="['space-tab', {
+            active: space.id === currentSpaceId,
+            'opacity-40': dragIndex === index,
+            'ring-2 ring-blue-400': dragOverIndex === index && dragIndex !== index
+          }]"
+          draggable="true"
+          :title="t('spaceTabs.dragToReorder')"
+          @click="selectSpace(space.id)"
+          @dragstart="onDragStart(index, $event)"
+          @dragover="onDragOver(index, $event)"
+          @drop="onDrop(index)"
+          @dragend="resetDragState"
+        >
+          <span
+            class="w-1.5 h-1.5 rounded-full shrink-0"
+            :style="{ backgroundColor: space.id === currentSpaceId ? 'rgba(255,255,255,0.85)' : space.color }"
+          />
+          <SpaceIcon
+            :icon="space.icon"
+            :size="13"
+            class="shrink-0"
+          />
+          <span>{{ space.name }}</span>
+        </button>
+      </div>
+
+      <!-- 选中文本提示 -->
       <div
-        v-if="aiStreamText"
-        class="truncate opacity-70 mt-0.5"
+        v-if="pageSelection"
+        class="p-2 mx-2 mt-2 bg-blue-50 dark:bg-blue-900/30 rounded-lg text-xs border border-blue-200/70 dark:border-blue-800/60"
       >
-        {{ aiStreamText }}
+        <span class="text-gray-500 dark:text-gray-400">{{ t('app.currentSelection') }}</span>
+        <span class="text-blue-600 dark:text-blue-300 ml-1">{{ truncate(pageSelection, 50) }}</span>
+      </div>
+
+      <!-- 结果列表 -->
+      <div class="result-list">
+        <template v-if="isLoading">
+          <div class="loading">
+            <div class="spinner" />
+          </div>
+        </template>
+        <template v-else-if="filteredPrompts.length === 0">
+          <div class="empty-state flex flex-col items-center justify-center flex-1">
+            <img
+              :src="emptyPromptsImg"
+              alt=""
+              aria-hidden="true"
+              class="w-28 h-[76px] object-contain mx-auto mb-2.5 opacity-90 dark:opacity-85 select-none pointer-events-none"
+            >
+            <p>{{ t('search.noResults') }}</p>
+            <p class="text-xs mt-1.5 text-gray-400 dark:text-gray-500">
+              {{ t('search.createHint') }}
+            </p>
+          </div>
+        </template>
+        <template v-else>
+          <div
+            v-for="(prompt, index) in filteredPrompts"
+            :key="prompt.id"
+            :class="['prompt-item', { selected: index === selectedIndex }]"
+            @click="selectPrompt(index)"
+          >
+            <!-- 内容经 highlightMatches 转义（shared/search.ts，有 XSS 测试覆盖） -->
+            <!-- eslint-disable vue/no-v-html -->
+            <div
+              class="prompt-title"
+              v-html="highlightMatches(prompt.title, prompt.matches?.filter(m => m.key === 'title'))"
+            />
+            <div
+              class="prompt-content"
+              v-html="highlightMatches(truncate(prompt.content, 60), prompt.matches?.filter(m => m.key === 'content'))"
+            />
+            <!-- eslint-enable vue/no-v-html -->
+            <div class="flex items-center justify-between gap-2 mt-1">
+              <div class="prompt-tags min-w-0">
+                <span
+                  v-for="tag in prompt.tags"
+                  :key="tag"
+                  class="tag"
+                >
+                  {{ tag }}
+                </span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button
+                  class="p-0.5 rounded transition-colors flex items-center justify-center"
+                  :class="prompt.favorite
+                    ? 'text-amber-400'
+                    : 'text-gray-400 dark:text-gray-500 hover:text-amber-400'"
+                  :aria-label="prompt.favorite ? t('promptItem.unfavorite') : t('promptItem.favorite')"
+                  :title="prompt.favorite ? t('promptItem.unfavorite') : t('promptItem.favoriteHint')"
+                  @click.stop="toggleFavorite(prompt)"
+                >
+                  <AppIcon
+                    name="star"
+                    :size="13"
+                    :filled="prompt.favorite"
+                  />
+                </button>
+                <span
+                  class="text-xs text-gray-400 dark:text-gray-500"
+                  :title="t('promptItem.createdAt', { date: prompt.createdAt })"
+                >
+                  {{ formatDate(prompt.createdAt) }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- AI 优化进行中（Side Panel 打开时由 background 推送） -->
+      <div
+        v-if="aiOptimizing"
+        class="mx-2 my-1 px-3 py-2 rounded-lg bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs flex items-start gap-2"
+      >
+        <AppIcon
+          name="sparkles"
+          :size="14"
+          class="shrink-0 mt-0.5 animate-pulse"
+        />
+        <div class="min-w-0 flex-1">
+          <div>{{ t('app.aiOptimizing') }}</div>
+          <div
+            v-if="aiStreamText"
+            class="truncate opacity-70 mt-0.5"
+          >
+            {{ aiStreamText }}
+          </div>
+        </div>
+      </div>
+
+      <!-- AI 优化失败（background 推送；可前往设置或重试） -->
+      <div
+        v-if="aiError"
+        class="mx-2 my-1 px-3 py-2 rounded-lg bg-red-50 dark:bg-red-900/30 border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 text-xs shadow-lg flex items-center justify-between gap-2"
+      >
+        <div class="flex items-center gap-1.5 min-w-0 flex-1">
+          <AppIcon
+            name="alert-triangle"
+            :size="14"
+            class="shrink-0"
+          />
+          <span class="leading-snug break-words">{{ aiError }}</span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            class="px-2 py-0.5 rounded border border-red-400 dark:border-red-700 bg-red-100/60 dark:bg-red-900/40 hover:bg-red-200/60 dark:hover:bg-red-800/60 text-red-800 dark:text-red-200 font-medium"
+            @click="openSettingsFromAiError"
+          >
+            {{ t('optimizer.openSettings') }}
+          </button>
+          <button
+            class="px-2 py-0.5 rounded border border-red-400 dark:border-red-700 hover:bg-red-100 dark:hover:bg-red-900 text-red-800 dark:text-red-200 font-medium"
+            @click="retryOptimize"
+          >
+            {{ t('optimizer.retry') }}
+          </button>
+          <button
+            class="shrink-0 opacity-70 hover:opacity-100 p-0.5 rounded flex items-center"
+            :title="t('common.close')"
+            @click="uiStore.clearAiError()"
+          >
+            <AppIcon
+              name="close"
+              :size="13"
+            />
+          </button>
+        </div>
+      </div>
+
+      <!-- 状态栏 -->
+      <div class="status-bar text-center">
+        <span>{{ t('statusBar.extLegend') }}</span>
       </div>
     </div>
 
-    <!-- AI 优化失败（background 推送；可前往设置或重试） -->
+    <!-- 次级全屏子面板 -->
     <div
-      v-if="aiError"
-      class="mx-2 my-1 px-3 py-2 rounded-lg bg-red-50 dark:bg-red-900/30 border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 text-xs shadow-lg flex items-center justify-between gap-2"
+      v-else
+      class="flex-1 min-h-0 overflow-y-auto"
     >
-      <div class="flex items-center gap-1.5 min-w-0 flex-1">
-        <span class="shrink-0">⚠️</span>
-        <span class="leading-snug break-words">{{ aiError }}</span>
-      </div>
-      <div class="flex items-center gap-1.5 shrink-0">
-        <button
-          class="px-2 py-0.5 rounded border border-red-400 dark:border-red-700 bg-red-100/60 dark:bg-red-900/40 hover:bg-red-200/60 dark:hover:bg-red-800/60 text-red-800 dark:text-red-200 font-medium"
-          @click="openSettingsFromAiError"
-        >
-          {{ t('optimizer.openSettings') }}
-        </button>
-        <button
-          class="px-2 py-0.5 rounded border border-red-400 dark:border-red-700 hover:bg-red-100 dark:hover:bg-red-900 text-red-800 dark:text-red-200 font-medium"
-          @click="retryOptimize"
-        >
-          {{ t('optimizer.retry') }}
-        </button>
-        <button
-          class="shrink-0 opacity-70 hover:opacity-100 px-1"
-          :title="t('common.close')"
-          @click="uiStore.clearAiError()"
-        >
-          ✕
-        </button>
-      </div>
+      <!-- 空间编辑器 -->
+      <SpaceEditor
+        v-if="showSpaceEditor"
+        @close="onSpaceEditorClose"
+      />
+
+      <!-- 设置面板 -->
+      <SettingsPanel
+        v-if="showSettings"
+        @close="onSettingsClose"
+      />
+
+      <!-- 使用说明 -->
+      <HelpPanel
+        v-if="showHelp"
+        @close="onHelpClose"
+      />
+
+      <!-- 模板库 -->
+      <TemplateMarketPanel
+        v-if="showTemplateMarket"
+        @close="uiStore.closeTemplateMarket"
+        @import="onMarketImport"
+      />
     </div>
 
     <!-- AI 优化结果预览 -->
@@ -206,11 +313,6 @@
       @apply="onPreviewApply"
       @cancel="onPreviewCancel"
     />
-
-    <!-- 状态栏 -->
-    <div class="status-bar">
-      <span>{{ t('statusBar.extLegend') }}</span>
-    </div>
 
     <!-- 输出状态提示 -->
     <div
@@ -244,31 +346,6 @@
       @cancel="onEditorCancel"
     />
 
-    <!-- 空间编辑器 -->
-    <SpaceEditor
-      v-if="showSpaceEditor"
-      @close="onSpaceEditorClose"
-    />
-
-    <!-- 设置面板 -->
-    <SettingsPanel
-      v-if="showSettings"
-      @close="onSettingsClose"
-    />
-
-    <!-- 使用说明 -->
-    <HelpPanel
-      v-if="showHelp"
-      @close="onHelpClose"
-    />
-
-    <!-- 模板库 -->
-    <TemplateMarketPanel
-      v-if="showTemplateMarket"
-      @close="uiStore.closeTemplateMarket"
-      @import="onMarketImport"
-    />
-
     <!-- 确认对话框 -->
     <ConfirmDialog
       v-if="showConfirmDialog"
@@ -296,6 +373,9 @@ import HelpPanel from './components/HelpPanel.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import OptimizePreviewPanel from '@shared/ui/components/OptimizePreviewPanel.vue'
 import TemplateMarketPanel from '@shared/ui/components/TemplateMarketPanel.vue'
+import AppIcon from '@shared/ui/components/AppIcon.vue'
+import SpaceIcon from '@shared/ui/components/SpaceIcon.vue'
+import emptyPromptsImg from '@shared/ui/assets/empty-prompts.png'
 import type { MarketTemplate } from '@shared/templateMarket'
 
 const promptStore = usePromptStore()

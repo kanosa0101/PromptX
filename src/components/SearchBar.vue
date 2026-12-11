@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { usePromptStore } from '@/stores/promptStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { useUiStore } from '@/stores/uiStore'
+import AppIcon from '@shared/ui/components/AppIcon.vue'
 
 const { t } = useI18n()
 const promptStore = usePromptStore()
@@ -59,12 +60,17 @@ onMounted(() => {
     class="search-bar group bg-white dark:bg-background-dark border-b border-black/5 dark:border-white/5"
     role="search"
   >
-    <div class="flex items-center gap-3 px-4 py-3">
+    <div class="flex items-center gap-2.5 px-4 py-2.5">
       <!-- 搜索图标（可拖拽） -->
       <span
         data-tauri-drag-region
-        class="text-muted group-focus-within:text-primary transition-colors cursor-move"
-      >🔍</span>
+        class="text-muted group-focus-within:text-primary transition-colors cursor-move flex items-center"
+      >
+        <AppIcon
+          name="search"
+          :size="17"
+        />
+      </span>
 
       <!-- 搜索输入框 -->
       <input
@@ -73,25 +79,33 @@ onMounted(() => {
         type="text"
         :placeholder="t('search.placeholderDesktop')"
         :aria-label="t('search.placeholderDesktop')"
-        class="flex-1 bg-transparent outline-none text-base placeholder:text-muted text-foreground dark:text-foreground-dark"
+        class="flex-1 bg-transparent outline-none text-[15px] placeholder:text-muted/70 text-foreground dark:text-foreground-dark"
         @input="onInput"
       >
 
       <!-- 操作按钮 -->
-      <div class="flex items-center gap-1">
+      <div class="flex items-center gap-1 shrink-0">
         <button
-          class="p-1.5 rounded hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-foreground dark:hover:text-foreground-dark"
+          class="p-1.5 rounded-lg hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-foreground dark:hover:text-foreground-dark transition-colors flex items-center justify-center"
           :aria-label="t('common.help')"
+          :title="t('common.help')"
           @click="showHelp"
         >
-          ?
+          <AppIcon
+            name="help"
+            :size="16"
+          />
         </button>
         <button
-          class="p-1.5 rounded hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-foreground dark:hover:text-foreground-dark"
+          class="p-1.5 rounded-lg hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-foreground dark:hover:text-foreground-dark transition-colors flex items-center justify-center"
           :aria-label="t('common.settings')"
+          :title="t('common.settings')"
           @click="showSettings"
         >
-          ⚙️
+          <AppIcon
+            name="settings"
+            :size="16"
+          />
         </button>
       </div>
     </div>

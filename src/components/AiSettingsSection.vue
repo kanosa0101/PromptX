@@ -8,8 +8,8 @@ import { useI18n } from 'vue-i18n'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { testAiConnection, describeAiError } from '@/services/ai'
 import { DEFAULT_OPTIMIZE_TEMPLATE } from '@/types'
-import { OPTIMIZE_PRESETS } from '@shared/optimizePresets'
 import HotkeyRow from './HotkeyRow.vue'
+import AppIcon from '@shared/ui/components/AppIcon.vue'
 
 const props = defineProps<{
   /** 正在捕获的快捷键字段（捕获按键的监听在父级） */
@@ -183,17 +183,6 @@ const fillDefaultTemplate = () => {
   scheduleAutoSave()
 }
 
-// 风格预设：选择即填入对应模板并立即保存（custom = 保留当前内容不动）
-const presetOptions = [{ id: 'custom', nameKey: 'presets.custom' }, ...OPTIMIZE_PRESETS]
-const selectedPreset = ref('custom')
-
-const applyPreset = () => {
-  const preset = OPTIMIZE_PRESETS.find((p) => p.id === selectedPreset.value)
-  if (!preset) return
-  optimizeTemplate.value = preset.template
-  saveAiFields(false)
-}
-
 // 切换推理模式（即时保存）
 const toggleThinking = () => {
   settingsStore.updateSettings({ optimizeThinking: optimizeThinking.value }).catch((error) => {
@@ -230,13 +219,18 @@ const handleTestAi = async () => {
 </script>
 
 <template>
-  <div class="border-t border-surface dark:border-surface-dark pt-3 mt-3">
+  <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4">
     <div class="flex items-center justify-between mb-2">
-      <h4 class="text-sm font-medium text-foreground dark:text-foreground-dark">
-        {{ t('aiSettings.sectionTitle') }}
+      <h4 class="flex items-center gap-1.5 text-sm font-medium text-foreground dark:text-foreground-dark">
+        <AppIcon
+          name="sparkles"
+          :size="14"
+          class="text-primary"
+        />
+        <span>{{ t('aiSettings.sectionTitle') }}</span>
       </h4>
       <button
-        class="px-3 py-1 rounded text-xs border border-surface dark:border-surface-dark hover:bg-surface dark:hover:bg-surface-dark text-foreground dark:text-foreground-dark disabled:opacity-50"
+        class="px-3 py-1 rounded-md text-xs border border-black/10 dark:border-white/10 hover:bg-surface dark:hover:bg-surface-dark text-foreground dark:text-foreground-dark disabled:opacity-50 transition-colors"
         :disabled="isTestingAi"
         @click="handleTestAi"
       >
@@ -246,7 +240,7 @@ const handleTestAi = async () => {
 
     <div class="setting-item flex items-center justify-between py-1.5">
       <span class="setting-label text-sm text-foreground dark:text-foreground-dark">API Key</span>
-      <div class="flex items-center w-40 px-2 py-1 rounded border border-surface dark:border-surface-dark gap-1">
+      <div class="flex items-center w-44 px-2 py-1 rounded-md border border-black/10 dark:border-white/10 bg-white/60 dark:bg-black/20 gap-1.5 focus-within:border-primary">
         <input
           v-model="aiApiKey"
           :type="showApiKey ? 'text' : 'password'"
@@ -259,13 +253,16 @@ const handleTestAi = async () => {
         >
         <button
           type="button"
-          class="shrink-0 text-xs text-muted hover:text-foreground dark:hover:text-foreground-dark leading-none"
+          class="shrink-0 p-0.5 rounded text-muted hover:text-foreground dark:hover:text-foreground-dark leading-none flex items-center justify-center transition-colors"
           :aria-label="showApiKey ? t('aiSettings.hideApiKey') : t('aiSettings.showApiKey')"
           :title="showApiKey ? t('aiSettings.hideApiKey') : t('aiSettings.showApiKey')"
           @mousedown.prevent
           @click="showApiKey = !showApiKey"
         >
-          {{ showApiKey ? '🙈' : '👁️' }}
+          <AppIcon
+            :name="showApiKey ? 'eye-off' : 'eye'"
+            :size="14"
+          />
         </button>
       </div>
     </div>
@@ -339,26 +336,6 @@ const handleTestAi = async () => {
         class="w-4 h-4"
         @change="togglePreview"
       >
-    </div>
-
-    <div
-      class="setting-item flex items-center justify-between py-1.5"
-      :title="t('presets.hint')"
-    >
-      <span class="setting-label text-sm text-foreground dark:text-foreground-dark">{{ t('presets.label') }}</span>
-      <select
-        v-model="selectedPreset"
-        class="px-2 py-1 rounded border border-surface dark:border-surface-dark text-xs bg-transparent text-foreground dark:text-foreground-dark"
-        @change="applyPreset"
-      >
-        <option
-          v-for="opt in presetOptions"
-          :key="opt.id"
-          :value="opt.id"
-        >
-          {{ t(opt.nameKey) }}
-        </option>
-      </select>
     </div>
 
     <div class="py-1.5">

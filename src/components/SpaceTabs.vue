@@ -3,6 +3,8 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePromptStore } from '@/stores/promptStore'
 import { useUiStore } from '@/stores/uiStore'
+import AppIcon from '@shared/ui/components/AppIcon.vue'
+import SpaceIcon from '@shared/ui/components/SpaceIcon.vue'
 
 const { t } = useI18n()
 const promptStore = usePromptStore()
@@ -82,7 +84,7 @@ const onDrop = (index: number) => {
 
 <template>
   <div
-    class="space-tabs flex items-center gap-2 px-4 py-2 bg-white dark:bg-background-dark"
+    class="space-tabs flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-background-dark border-b border-black/5 dark:border-white/5 overflow-x-auto"
     role="tablist"
   >
     <!-- 空间标签（可拖拽排序） -->
@@ -93,11 +95,11 @@ const onDrop = (index: number) => {
       :aria-selected="space.id === currentSpaceId"
       draggable="true"
       :title="t('spaceTabs.dragToReorder')"
-      class="px-3.5 py-1.5 rounded-full text-sm transition-all duration-150 group relative cursor-grab active:cursor-grabbing"
+      class="inline-flex items-center gap-1.5 shrink-0 px-3 py-1 rounded-full text-xs font-medium transition-all duration-150 group relative cursor-grab active:cursor-grabbing"
       :class="[
         space.id === currentSpaceId
           ? 'bg-primary text-white shadow-sm'
-          : 'hover:bg-surface/80 dark:hover:bg-surface-dark text-foreground dark:text-foreground-dark',
+          : 'bg-surface/60 dark:bg-surface-dark/60 hover:bg-surface dark:hover:bg-surface-dark text-foreground dark:text-foreground-dark',
         dragIndex === index ? 'opacity-40' : '',
         dragOverIndex === index && dragIndex !== index
           ? 'ring-2 ring-primary ring-offset-1'
@@ -111,30 +113,54 @@ const onDrop = (index: number) => {
       @dragend="resetDragState"
       @dragleave="dragOverIndex === index && (dragOverIndex = null)"
     >
-      <span class="mr-1">{{ space.icon }}</span>
-      {{ space.name }}
+      <span
+        class="w-1.5 h-1.5 rounded-full shrink-0"
+        :style="{ backgroundColor: space.id === currentSpaceId ? 'rgba(255,255,255,0.85)' : space.color }"
+      />
+      <SpaceIcon
+        :icon="space.icon"
+        :size="13"
+        class="shrink-0"
+      />
+      <span>{{ space.name }}</span>
       <!-- 编辑按钮（悬停时显示） -->
       <span
-        class="ml-1 opacity-0 group-hover:opacity-100 hover:text-primary transition-opacity"
+        class="ml-0.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center"
+        :class="space.id === currentSpaceId ? 'hover:text-white/80' : 'hover:text-primary'"
         :title="t('spaceTabs.editSpace')"
         @click.stop="editSpace(space.id)"
-      >✎</span>
+      >
+        <AppIcon
+          name="edit"
+          :size="11"
+        />
+      </span>
       <!-- 删除按钮（悬停时显示，默认空间不可删除） -->
       <span
         v-if="space.id !== 'space_default'"
-        class="ml-1 opacity-0 group-hover:opacity-100 hover:text-error transition-opacity"
+        class="opacity-0 group-hover:opacity-100 transition-opacity flex items-center"
+        :class="space.id === currentSpaceId ? 'hover:text-red-200' : 'hover:text-error'"
         :title="t('spaceTabs.deleteSpace')"
         @click.stop="deleteSpace(space.id)"
-      >✕</span>
+      >
+        <AppIcon
+          name="close"
+          :size="11"
+        />
+      </span>
     </button>
 
     <!-- 新建空间按钮 -->
     <button
-      class="px-3 py-1.5 rounded text-sm text-muted hover:bg-surface dark:hover:bg-surface-dark"
+      class="inline-flex items-center justify-center shrink-0 w-7 h-7 rounded-full text-muted hover:text-primary hover:bg-surface dark:hover:bg-surface-dark transition-colors"
       :aria-label="t('spaceTabs.create')"
+      :title="t('spaceTabs.create')"
       @click="showCreateSpace"
     >
-      ➕
+      <AppIcon
+        name="plus"
+        :size="14"
+      />
     </button>
   </div>
 </template>

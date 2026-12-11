@@ -7,6 +7,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { fetchCatalog, type MarketCatalog, type MarketTemplate } from '../../templateMarket'
+import AppIcon from './AppIcon.vue'
 
 const { t, locale } = useI18n()
 
@@ -54,22 +55,31 @@ const categoryName = (category: { name: string; nameEn?: string }) =>
 </script>
 
 <template>
-  <div class="p-4 bg-white dark:bg-background-dark text-foreground dark:text-foreground-dark overflow-y-auto max-h-[400px]">
-    <div class="flex items-center justify-between mb-3">
-      <div class="flex items-center gap-2">
+  <div class="p-4 bg-white dark:bg-background-dark text-foreground dark:text-foreground-dark">
+    <div class="flex items-center justify-between mb-3 pb-2 border-b border-black/5 dark:border-white/5">
+      <div class="flex items-center gap-2 min-w-0">
+        <AppIcon
+          name="book-open"
+          :size="15"
+          class="text-primary shrink-0"
+        />
         <h3 class="text-base font-medium">
           {{ t('market.title') }}
         </h3>
         <span
           v-if="catalog"
-          class="text-xs text-muted"
+          class="text-xs text-muted truncate"
         >{{ t('market.updated', { date: catalog.updated }) }}</span>
       </div>
       <button
-        class="p-1 rounded hover:bg-surface dark:hover:bg-surface-dark"
+        class="p-1.5 rounded-lg hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-foreground dark:hover:text-foreground-dark flex items-center justify-center transition-colors"
+        :aria-label="t('common.close')"
         @click="emit('close')"
       >
-        ✕
+        <AppIcon
+          name="close"
+          :size="15"
+        />
       </button>
     </div>
 
@@ -96,11 +106,16 @@ const categoryName = (category: { name: string; nameEn?: string }) =>
         {{ categoryName(category) }}
       </button>
       <button
-        class="px-2.5 py-1 rounded-full text-xs text-muted hover:text-foreground dark:hover:text-foreground-dark ml-auto"
+        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs text-muted hover:text-foreground dark:hover:text-foreground-dark ml-auto transition-colors"
         :disabled="isLoading"
         @click="load"
       >
-        {{ t('market.refresh') }}
+        <AppIcon
+          name="refresh"
+          :size="12"
+          :class="{ 'animate-spin': isLoading }"
+        />
+        <span>{{ t('market.refresh') }}</span>
       </button>
     </div>
 
@@ -137,7 +152,12 @@ const categoryName = (category: { name: string; nameEn?: string }) =>
             {{ localizedDescription(template) }}
           </div>
         </div>
-        <span class="text-muted text-xs shrink-0">{{ expandedId === template.id ? '▲' : '▼' }}</span>
+        <span class="text-muted shrink-0 flex items-center">
+          <AppIcon
+            :name="expandedId === template.id ? 'chevron-up' : 'chevron-down'"
+            :size="14"
+          />
+        </span>
       </div>
 
       <!-- 展开预览 + 导入 -->

@@ -53,18 +53,26 @@
 
       <div>
         <label class="block text-sm font-medium mb-1">{{ t('editor.spaceLabelExt') }}</label>
-        <select
-          v-model="form.spaceId"
-          class="editor-input"
-        >
-          <option
-            v-for="space in spaces"
-            :key="space.id"
-            :value="space.id"
+        <div class="flex items-center gap-2">
+          <span class="w-9 h-9 rounded-lg border border-black/10 dark:border-white/10 bg-gray-50 dark:bg-gray-800 flex items-center justify-center shrink-0 text-primary">
+            <SpaceIcon
+              :icon="spaces.find(s => s.id === form.spaceId)?.icon || '📁'"
+              :size="16"
+            />
+          </span>
+          <select
+            v-model="form.spaceId"
+            class="editor-input flex-1"
           >
-            {{ space.icon }} {{ space.name }}
-          </option>
-        </select>
+            <option
+              v-for="space in spaces"
+              :key="space.id"
+              :value="space.id"
+            >
+              {{ space.name }}
+            </option>
+          </select>
+        </div>
       </div>
     </div>
 
@@ -100,6 +108,7 @@ import { useI18n } from 'vue-i18n'
 import { useUiStore } from '../stores/uiStore'
 import { loadDraft, saveDraft, clearDraft, type EditorDraft } from '@shared/draft'
 import type { Prompt, Space } from '@/types'
+import SpaceIcon from '@shared/ui/components/SpaceIcon.vue'
 
 const { t } = useI18n()
 const uiStore = useUiStore()

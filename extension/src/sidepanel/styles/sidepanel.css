@@ -19,24 +19,24 @@ body {
 
 /* 自定义组件样式 */
 .search-bar {
-  @apply sticky top-0 z-10 p-3 bg-background-light dark:bg-background-dark border-b border-surface-light dark:border-surface-dark;
+  @apply sticky top-0 z-10 p-3 bg-background-light dark:bg-background-dark border-b border-black/5 dark:border-white/5;
 }
 
 .search-input {
-  @apply w-full px-3 py-2 rounded-lg border border-surface-light dark:border-surface-dark
+  @apply w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10
          bg-background-light dark:bg-background-dark
          text-foreground-light dark:text-foreground-dark
          focus:outline-none focus:ring-2 focus:ring-primary-light dark:focus:ring-primary-dark;
 }
 
 .space-tabs {
-  @apply flex flex-wrap gap-2 p-2 bg-background-light dark:bg-background-dark;
+  @apply flex items-center gap-1.5 px-3 py-2 bg-background-light dark:bg-background-dark border-b border-black/5 dark:border-white/5 overflow-x-auto;
 }
 
 .space-tab {
-  @apply px-3 py-1 rounded-full text-sm font-medium transition-colors
-         bg-gray-100 dark:bg-gray-700
-         text-gray-600 dark:text-gray-300
+  @apply inline-flex items-center gap-1.5 shrink-0 px-3 py-1 rounded-full text-xs font-medium transition-colors
+         bg-gray-100 dark:bg-gray-700/80
+         text-gray-700 dark:text-gray-200
          hover:bg-gray-200 dark:hover:bg-gray-600;
 }
 
@@ -45,8 +45,7 @@ body {
 }
 
 .result-list {
-  @apply flex flex-col gap-1 p-2 overflow-y-auto;
-  max-height: calc(100vh - 180px);
+  @apply flex-1 min-h-0 flex flex-col gap-1 p-2 overflow-y-auto;
 }
 
 .prompt-item {
@@ -77,8 +76,8 @@ body {
 }
 
 .status-bar {
-  @apply fixed bottom-0 left-0 right-0 p-2 bg-background-light dark:bg-background-dark
-         border-t border-surface-light dark:border-surface-dark text-xs text-gray-500 dark:text-gray-400;
+  @apply shrink-0 px-3 py-1.5 bg-gray-50/80 dark:bg-background-dark
+         border-t border-black/5 dark:border-white/5 text-[11px] text-gray-500 dark:text-gray-400;
 }
 
 /* 变量表单 */
@@ -174,7 +173,7 @@ body {
 
 /* 编辑器样式 */
 .editor-panel {
-  @apply fixed inset-0 z-50 bg-background-light dark:bg-background-dark p-4;
+  @apply fixed inset-0 z-50 bg-background-light dark:bg-background-dark p-4 overflow-y-auto;
 }
 
 .editor-input {

@@ -11,22 +11,15 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  background: transparent;
 }
 
-/* 搜索框样式 */
-.search-bar {
-  @apply flex items-center gap-2 px-4 py-3;
-}
-
+/* 搜索框基础样式 */
 .search-input {
   @apply flex-1 bg-transparent outline-none text-base;
 }
 
-/* 结果列表样式 */
-.result-list {
-  @apply flex flex-col gap-1 overflow-y-auto max-h-[280px];
-}
-
+/* 结果列表与条目标识样式 */
 .prompt-item {
   @apply px-4 py-3 cursor-pointer transition-colors duration-100;
 }
@@ -51,11 +44,7 @@ body {
   @apply text-xs px-2 py-0.5 rounded bg-surface/50;
 }
 
-/* 空间标签样式 */
-.space-tabs {
-  @apply flex items-center gap-1 px-4 py-2;
-}
-
+/* 空间标签标识样式 */
 .space-tab {
   @apply px-3 py-1.5 rounded text-sm transition-colors duration-100;
 }
@@ -85,11 +74,7 @@ body {
   @apply w-full px-3 py-2 rounded border border-surface bg-background focus:outline-none focus:border-primary;
 }
 
-/* 设置面板样式 */
-.settings-panel {
-  @apply p-4 space-y-4;
-}
-
+/* 设置面板与通用条目样式 */
 .setting-item {
   @apply flex items-center justify-between py-2;
 }
@@ -98,16 +83,7 @@ body {
   @apply text-sm font-medium;
 }
 
-/* 底部提示栏 */
-.status-bar {
-  @apply flex items-center justify-center gap-4 px-4 py-2 text-xs text-muted border-t border-surface;
-}
-
 /* 空状态提示 */
-.empty-state {
-  @apply flex flex-col items-center justify-center py-8 text-center;
-}
-
 .empty-state p {
   @apply text-muted text-sm;
 }

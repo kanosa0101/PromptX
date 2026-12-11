@@ -5,6 +5,8 @@ import type { Prompt, Variable } from '@/types'
 import { usePromptStore } from '@/stores/promptStore'
 import { parseVariables } from '@shared/variable'
 import { loadDraft, saveDraft, clearDraft, type EditorDraft } from '@shared/draft'
+import AppIcon from '@shared/ui/components/AppIcon.vue'
+import SpaceIcon from '@shared/ui/components/SpaceIcon.vue'
 
 const props = defineProps<{
   prompt?: Prompt | null
@@ -147,16 +149,23 @@ const handleClose = () => {
 </script>
 
 <template>
-  <div class="prompt-editor p-4 bg-background-light dark:bg-background-dark">
-    <div class="flex items-center justify-between mb-4">
-      <h3 class="text-base font-medium">
+  <div class="prompt-editor p-4 bg-white dark:bg-background-dark text-foreground dark:text-foreground-dark">
+    <div class="flex items-center justify-between mb-4 pb-2 border-b border-black/5 dark:border-white/5">
+      <h3
+        data-tauri-drag-region
+        class="text-base font-medium"
+      >
         {{ prompt ? t('editor.editPrompt') : t('editor.newPrompt') }}
       </h3>
       <button
-        class="icon-btn"
+        class="icon-btn text-muted hover:text-foreground dark:hover:text-foreground-dark flex items-center justify-center"
+        :aria-label="t('common.close')"
         @click="handleClose"
       >
-        ✕
+        <AppIcon
+          name="close"
+          :size="15"
+        />
       </button>
     </div>
 
@@ -209,14 +218,18 @@ const handleClose = () => {
     <!-- 标签 -->
     <div class="mb-4">
       <label class="block text-sm font-medium mb-2">{{ t('common.tags') }}</label>
-      <div class="flex gap-1 mb-2">
+      <div class="flex flex-wrap gap-1.5 mb-2">
         <span
           v-for="(tag, index) in tags"
           :key="tag"
-          class="tag text-xs px-2 py-1 rounded bg-surface cursor-pointer"
+          class="tag inline-flex items-center gap-1 text-xs px-2 py-1 rounded-md bg-surface dark:bg-surface-dark cursor-pointer hover:bg-error/15 hover:text-error transition-colors"
           @click="removeTag(index)"
         >
-          {{ tag }} ✕
+          <span>{{ tag }}</span>
+          <AppIcon
+            name="close"
+            :size="11"
+          />
         </span>
       </div>
       <input
@@ -231,18 +244,27 @@ const handleClose = () => {
     <!-- 空间选择 -->
     <div class="mb-4">
       <label class="block text-sm font-medium mb-2">{{ t('editor.spaceLabel') }}</label>
-      <select
-        v-model="spaceId"
-        class="w-full px-3 py-2 rounded border border-surface bg-transparent focus:outline-none focus:border-primary"
-      >
-        <option
-          v-for="space in spaces"
-          :key="space.id"
-          :value="space.id"
+      <div class="flex items-center gap-2">
+        <span class="w-9 h-9 rounded-md border border-black/10 dark:border-white/10 bg-surface/60 dark:bg-surface-dark/60 flex items-center justify-center shrink-0 text-primary">
+          <SpaceIcon
+            :icon="spaces.find(s => s.id === spaceId)?.icon || '📁'"
+            :size="16"
+          />
+        </span>
+        <select
+          v-model="spaceId"
+          class="flex-1 px-3 py-2 rounded-md border border-black/10 dark:border-white/10 bg-transparent focus:outline-none focus:border-primary"
         >
-          {{ space.icon }} {{ space.name }}
-        </option>
-      </select>
+          <option
+            v-for="space in spaces"
+            :key="space.id"
+            :value="space.id"
+            class="bg-white dark:bg-background-dark text-foreground dark:text-foreground-dark"
+          >
+            {{ space.name }}
+          </option>
+        </select>
+      </div>
     </div>
 
     <!-- 操作按钮 -->

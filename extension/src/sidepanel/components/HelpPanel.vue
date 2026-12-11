@@ -1,15 +1,26 @@
 <template>
   <div class="help-panel p-4 bg-white dark:bg-background-dark">
-    <div class="flex items-center justify-between mb-4">
-      <h3 class="text-base font-medium text-foreground dark:text-foreground-dark">
-        {{ t('help.title') }}
-      </h3>
+    <div class="flex items-center justify-between mb-4 pb-2 border-b border-black/5 dark:border-white/5">
+      <div class="flex items-center gap-2">
+        <img
+          :src="brandMarkImg"
+          alt=""
+          aria-hidden="true"
+          class="w-5 h-5 object-contain shrink-0"
+        >
+        <h3 class="text-base font-medium text-foreground dark:text-foreground-dark">
+          {{ t('help.title') }}
+        </h3>
+      </div>
       <button
-        class="p-1 rounded hover:bg-surface dark:hover:bg-surface-dark text-foreground dark:text-foreground-dark"
+        class="p-1.5 rounded-lg hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-foreground dark:hover:text-foreground-dark flex items-center justify-center transition-colors"
         :aria-label="t('help.closeHelp')"
         @click="$emit('close')"
       >
-        ✕
+        <AppIcon
+          name="close"
+          :size="15"
+        />
       </button>
     </div>
 
@@ -79,6 +90,8 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import AppIcon from '@shared/ui/components/AppIcon.vue'
+import brandMarkImg from '@shared/ui/assets/brand-mark.png'
 
 const { t } = useI18n()
 

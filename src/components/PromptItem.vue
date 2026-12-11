@@ -4,6 +4,7 @@ import type { SearchResult } from '@/types'
 import { highlightMatches, truncate } from '@/composables/useSearch'
 import { useUiStore } from '@/stores/uiStore'
 import { usePromptStore } from '@/stores/promptStore'
+import AppIcon from '@shared/ui/components/AppIcon.vue'
 
 const props = defineProps<{
   prompt: SearchResult
@@ -76,23 +77,29 @@ const handleDelete = () => {
     <!-- 操作按钮（选中时显示） -->
     <div
       v-if="selected"
-      class="absolute right-2 top-2 flex gap-1"
+      class="absolute right-2.5 top-2.5 flex gap-1"
     >
       <button
-        class="p-1 rounded transition-colors hover:bg-primary/20 text-muted hover:text-primary"
+        class="p-1.5 rounded-md transition-colors hover:bg-primary/15 text-muted hover:text-primary flex items-center justify-center"
         :aria-label="t('common.edit')"
         :title="t('promptItem.editTooltip')"
         @click.stop="handleEdit"
       >
-        ✏️
+        <AppIcon
+          name="edit"
+          :size="13"
+        />
       </button>
       <button
-        class="p-1 rounded transition-colors hover:bg-error/20 text-muted hover:text-error"
+        class="p-1.5 rounded-md transition-colors hover:bg-error/15 text-muted hover:text-error flex items-center justify-center"
         :aria-label="t('common.delete')"
         :title="t('promptItem.deleteTooltip')"
         @click.stop="handleDelete"
       >
-        🗑️
+        <AppIcon
+          name="trash"
+          :size="13"
+        />
       </button>
     </div>
 
@@ -120,13 +127,17 @@ const handleDelete = () => {
         </span>
       </div>
       <button
-        class="shrink-0 text-sm leading-none transition-colors"
+        class="shrink-0 p-0.5 rounded transition-colors flex items-center justify-center"
         :class="prompt.favorite ? 'text-amber-400' : 'text-muted/50 hover:text-amber-400'"
         :aria-label="prompt.favorite ? t('promptItem.unfavorite') : t('promptItem.favorite')"
         :title="prompt.favorite ? t('promptItem.unfavorite') : t('promptItem.favoriteHint')"
         @click.stop="handleToggleFavorite"
       >
-        {{ prompt.favorite ? '★' : '☆' }}
+        <AppIcon
+          name="star"
+          :size="13"
+          :filled="prompt.favorite"
+        />
       </button>
       <span
         class="shrink-0 text-xs text-muted/60"
@@ -137,7 +148,7 @@ const handleDelete = () => {
     <!-- 变量提示 -->
     <div
       v-if="prompt.variables.length > 0"
-      class="text-xs text-primary mt-1"
+      class="text-xs text-primary mt-1.5 font-mono"
     >
       {{ formatVariables(prompt.variables) }}
     </div>

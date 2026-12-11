@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { usePromptStore } from '@/stores/promptStore'
 import { SPACE_ICON_OPTIONS, SPACE_COLOR_OPTIONS } from '@shared/spaceOptions'
 import type { Space } from '@/types'
+import AppIcon from '@shared/ui/components/AppIcon.vue'
+import SpaceIcon from '@shared/ui/components/SpaceIcon.vue'
 
 const { t } = useI18n()
 
@@ -71,15 +73,22 @@ const handleClose = () => {
 
 <template>
   <div class="p-4 bg-white dark:bg-background-dark text-foreground dark:text-foreground-dark">
-    <div class="flex items-center justify-between mb-4">
-      <h3 class="text-base font-medium">
+    <div class="flex items-center justify-between mb-4 pb-2 border-b border-black/5 dark:border-white/5">
+      <h3
+        data-tauri-drag-region
+        class="text-base font-medium"
+      >
         {{ isEditing ? t('spaceEditor.editSpace') : t('spaceEditor.newSpace') }}
       </h3>
       <button
-        class="p-1 rounded hover:bg-surface dark:hover:bg-surface-dark"
+        class="p-1.5 rounded-lg hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-foreground dark:hover:text-foreground-dark transition-colors flex items-center justify-center"
+        :aria-label="t('common.close')"
         @click="handleClose"
       >
-        ✕
+        <AppIcon
+          name="close"
+          :size="15"
+        />
       </button>
     </div>
 
@@ -97,19 +106,22 @@ const handleClose = () => {
     <!-- 图标 -->
     <div class="mb-4">
       <label class="block text-sm font-medium mb-2">{{ t('common.icon') }}</label>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <button
           v-for="ic in iconOptions"
           :key="ic"
-          class="w-8 h-8 rounded flex items-center justify-center text-lg"
+          class="w-8 h-8 rounded-lg flex items-center justify-center transition-colors"
           :class="[
             icon === ic
-              ? 'bg-primary text-white'
-              : 'bg-surface dark:bg-surface-dark hover:bg-primary/20'
+              ? 'bg-primary text-white shadow-sm'
+              : 'bg-surface dark:bg-surface-dark text-foreground dark:text-foreground-dark hover:bg-primary/15 hover:text-primary'
           ]"
           @click="icon = ic"
         >
-          {{ ic }}
+          <SpaceIcon
+            :icon="ic"
+            :size="16"
+          />
         </button>
       </div>
     </div>
@@ -117,19 +129,21 @@ const handleClose = () => {
     <!-- 颜色 -->
     <div class="mb-4">
       <label class="block text-sm font-medium mb-2">{{ t('common.color') }}</label>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <button
           v-for="c in colorOptions"
           :key="c"
-          class="w-8 h-8 rounded flex items-center justify-center"
+          class="w-7 h-7 rounded-full flex items-center justify-center transition-transform hover:scale-105"
           :class="[color === c ? 'ring-2 ring-offset-2 ring-background-dark dark:ring-surface' : '']"
           :style="{ backgroundColor: c }"
           @click="color = c"
         >
-          <span
+          <AppIcon
             v-if="color === c"
+            name="check"
+            :size="13"
             class="text-white"
-          >✓</span>
+          />
         </button>
       </div>
     </div>

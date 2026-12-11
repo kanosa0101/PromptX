@@ -1,14 +1,26 @@
 <template>
   <div class="settings-panel p-4 bg-white dark:bg-background-dark">
-    <div class="flex items-center justify-between mb-4">
-      <h3 class="text-base font-medium text-foreground dark:text-foreground-dark">
-        {{ t('common.settings') }}
-      </h3>
+    <div class="flex items-center justify-between mb-4 pb-2 border-b border-black/5 dark:border-white/5">
+      <div class="flex items-center gap-2">
+        <img
+          :src="brandMarkImg"
+          alt=""
+          aria-hidden="true"
+          class="w-5 h-5 object-contain shrink-0"
+        >
+        <h3 class="text-base font-medium text-foreground dark:text-foreground-dark">
+          {{ t('common.settings') }}
+        </h3>
+      </div>
       <button
-        class="p-1 rounded hover:bg-surface dark:hover:bg-surface-dark text-foreground dark:text-foreground-dark"
+        class="p-1.5 rounded-lg hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-foreground dark:hover:text-foreground-dark flex items-center justify-center transition-colors"
+        :aria-label="t('common.close')"
         @click="$emit('close')"
       >
-        ✕
+        <AppIcon
+          name="close"
+          :size="15"
+        />
       </button>
     </div>
 
@@ -66,13 +78,18 @@
     </div>
 
     <!-- AI 优化设置 -->
-    <div class="border-t border-surface dark:border-surface-dark pt-4 mt-4">
+    <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4">
       <div class="flex items-center justify-between mb-2">
-        <h4 class="text-sm font-medium text-foreground dark:text-foreground-dark">
-          {{ t('aiSettings.sectionTitle') }}
+        <h4 class="flex items-center gap-1.5 text-sm font-medium text-foreground dark:text-foreground-dark">
+          <AppIcon
+            name="sparkles"
+            :size="14"
+            class="text-primary"
+          />
+          <span>{{ t('aiSettings.sectionTitle') }}</span>
         </h4>
         <button
-          class="px-3 py-1 rounded text-xs border border-surface dark:border-surface-dark hover:bg-surface dark:hover:bg-surface-dark text-foreground dark:text-foreground-dark disabled:opacity-50"
+          class="px-3 py-1 rounded-md text-xs border border-black/10 dark:border-white/10 hover:bg-surface dark:hover:bg-surface-dark text-foreground dark:text-foreground-dark disabled:opacity-50 transition-colors"
           :disabled="isTestingAi"
           @click="handleTestAi"
         >
@@ -82,7 +99,7 @@
 
       <div class="setting-item flex items-center justify-between py-1.5">
         <span class="setting-label text-sm text-foreground dark:text-foreground-dark">{{ t('aiSettings.apiKey') }}</span>
-        <div class="flex items-center w-40 px-2 py-1 rounded border border-surface dark:border-surface-dark gap-1">
+        <div class="flex items-center w-44 px-2 py-1 rounded-md border border-black/10 dark:border-white/10 gap-1.5 focus-within:border-primary">
           <input
             v-model="aiApiKey"
             :type="showApiKey ? 'text' : 'password'"
@@ -95,13 +112,16 @@
           >
           <button
             type="button"
-            class="shrink-0 text-xs text-muted hover:text-foreground dark:hover:text-foreground-dark leading-none"
+            class="shrink-0 p-0.5 rounded text-muted hover:text-foreground dark:hover:text-foreground-dark leading-none flex items-center justify-center transition-colors"
             :aria-label="showApiKey ? t('aiSettings.hideApiKey') : t('aiSettings.showApiKey')"
             :title="showApiKey ? t('aiSettings.hideApiKey') : t('aiSettings.showApiKey')"
             @mousedown.prevent
             @click="showApiKey = !showApiKey"
           >
-            {{ showApiKey ? '🙈' : '👁️' }}
+            <AppIcon
+              :name="showApiKey ? 'eye-off' : 'eye'"
+              :size="14"
+            />
           </button>
         </div>
       </div>
@@ -160,26 +180,6 @@
         </label>
       </div>
 
-      <div
-        class="setting-item flex items-center justify-between py-1.5"
-        :title="t('presets.hint')"
-      >
-        <span class="setting-label text-sm text-foreground dark:text-foreground-dark">{{ t('presets.label') }}</span>
-        <select
-          v-model="selectedPreset"
-          class="px-2 py-1 rounded border border-surface dark:border-surface-dark text-xs bg-transparent text-foreground dark:text-foreground-dark"
-          @change="applyPreset"
-        >
-          <option
-            v-for="opt in presetOptions"
-            :key="opt.id"
-            :value="opt.id"
-          >
-            {{ t(opt.nameKey) }}
-          </option>
-        </select>
-      </div>
-
       <div class="py-1.5">
         <div class="flex items-center justify-between">
           <span class="setting-label text-xs text-muted">{{ t('aiSettings.templateLabel') }}</span>
@@ -215,9 +215,14 @@
     </div>
 
     <!-- 桌面端同步 -->
-    <div class="border-t border-surface dark:border-surface-dark pt-4 mt-4">
-      <h4 class="text-sm font-medium text-foreground dark:text-foreground-dark mb-1">
-        {{ t('nm.extTitle') }}
+    <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4">
+      <h4 class="flex items-center gap-1.5 text-sm font-medium text-foreground dark:text-foreground-dark mb-1">
+        <AppIcon
+          name="link"
+          :size="14"
+          class="text-primary"
+        />
+        <span>{{ t('nm.extTitle') }}</span>
       </h4>
       <div class="flex items-center justify-between gap-2 mb-2">
         <span
@@ -255,11 +260,16 @@
     </div>
 
     <!-- 使用统计 -->
-    <div class="border-t border-surface dark:border-surface-dark pt-4 mt-4">
-      <h4 class="text-sm font-medium text-foreground dark:text-foreground-dark mb-2">
-        {{ t('settings.stats.title') }}
+    <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4">
+      <h4 class="flex items-center gap-1.5 text-sm font-medium text-foreground dark:text-foreground-dark mb-2.5">
+        <AppIcon
+          name="bar-chart"
+          :size="14"
+          class="text-primary"
+        />
+        <span>{{ t('settings.stats.title') }}</span>
       </h4>
-      <div class="grid grid-cols-4 gap-2 text-center">
+      <div class="grid grid-cols-4 gap-2 text-center p-2.5 rounded-xl bg-surface/60 dark:bg-surface-dark/50 border border-black/5 dark:border-white/5">
         <div>
           <div class="text-base font-medium text-foreground dark:text-foreground-dark">
             {{ stats.count }}
@@ -318,19 +328,27 @@
     </div>
 
     <!-- 导入导出 -->
-    <div class="border-t border-surface dark:border-surface-dark pt-4 mt-4">
+    <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4">
       <div class="flex gap-2 mb-3">
         <button
-          class="flex-1 px-3 py-2 rounded text-sm bg-surface dark:bg-surface-dark hover:bg-surface-hover-light dark:hover:bg-surface-hover-dark text-foreground dark:text-foreground-dark"
+          class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-sm bg-surface dark:bg-surface-dark hover:bg-surface-hover-light dark:hover:bg-surface-hover-dark text-foreground dark:text-foreground-dark transition-colors"
           @click="handleExport"
         >
-          {{ t('settings.importExport.export') }}
+          <AppIcon
+            name="download"
+            :size="14"
+          />
+          <span>{{ t('settings.importExport.export') }}</span>
         </button>
         <button
-          class="flex-1 px-3 py-2 rounded text-sm bg-surface dark:bg-surface-dark hover:bg-surface-hover-light dark:hover:bg-surface-hover-dark text-foreground dark:text-foreground-dark"
+          class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-sm bg-surface dark:bg-surface-dark hover:bg-surface-hover-light dark:hover:bg-surface-hover-dark text-foreground dark:text-foreground-dark transition-colors"
           @click="handleImport"
         >
-          {{ t('settings.importExport.import') }}
+          <AppIcon
+            name="upload"
+            :size="14"
+          />
+          <span>{{ t('settings.importExport.import') }}</span>
         </button>
       </div>
       <!-- 状态提示 -->
@@ -343,7 +361,13 @@
     </div>
 
     <!-- 关于 -->
-    <div class="border-t border-surface dark:border-surface-dark pt-4 mt-4 text-center">
+    <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4 text-center flex flex-col items-center">
+      <img
+        :src="brandMarkImg"
+        alt=""
+        aria-hidden="true"
+        class="w-7 h-7 object-contain mb-1.5"
+      >
       <p class="text-xs text-muted">
         {{ t('settings.aboutExt', { version: appVersion }) }}
       </p>
@@ -365,7 +389,8 @@ import { isNmConnected, nmConnect, nmDisconnect, onNmStatusChanged } from '@/lib
 import { mergeLocalOnlyIntoDesktop } from '@/lib/storage'
 import { testAiConnection, describeAiError } from '@/lib/ai'
 import { DEFAULT_SETTINGS, DEFAULT_OPTIMIZE_TEMPLATE } from '@/types'
-import { OPTIMIZE_PRESETS } from '@shared/optimizePresets'
+import AppIcon from '@shared/ui/components/AppIcon.vue'
+import brandMarkImg from '@shared/ui/assets/brand-mark.png'
 
 onUnmounted(() => {
   window.removeEventListener('pagehide', handlePanelHide)
@@ -551,17 +576,6 @@ const resetTemplate = () => {
 const fillDefaultTemplate = () => {
   optimizeTemplate.value = DEFAULT_OPTIMIZE_TEMPLATE
   scheduleSaveSettings()
-}
-
-// 风格预设：选择即填入对应模板并立即保存（custom = 保留当前内容不动）
-const presetOptions = [{ id: 'custom', nameKey: 'presets.custom' }, ...OPTIMIZE_PRESETS]
-const selectedPreset = ref('custom')
-
-const applyPreset = () => {
-  const preset = OPTIMIZE_PRESETS.find((p) => p.id === selectedPreset.value)
-  if (!preset) return
-  optimizeTemplate.value = preset.template
-  saveSettings()
 }
 
 // 测试 AI 连接（自动同步当前表单值并测试）

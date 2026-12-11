@@ -11,6 +11,8 @@ import { useUiStore } from '@/stores/uiStore'
 import { usePromptStore } from '@/stores/promptStore'
 import HotkeyRow from './HotkeyRow.vue'
 import AiSettingsSection from './AiSettingsSection.vue'
+import AppIcon from '@shared/ui/components/AppIcon.vue'
+import brandMarkImg from '@shared/ui/assets/brand-mark.png'
 
 const { t } = useI18n()
 const settingsStore = useSettingsStore()
@@ -342,16 +344,31 @@ const downloadAndInstall = async () => {
 </script>
 
 <template>
-  <div class="settings-panel p-4 bg-white dark:bg-background-dark">
-    <div class="flex items-center justify-between mb-4">
-      <h3 class="text-base font-medium text-foreground dark:text-foreground-dark">
-        {{ t('settings.title') }}
-      </h3>
+  <div class="settings-panel px-4 pb-4 pt-2 bg-white dark:bg-background-dark">
+    <div class="flex items-center justify-between mb-3 pb-2 border-b border-black/5 dark:border-white/5">
+      <div
+        data-tauri-drag-region
+        class="flex items-center gap-2 min-w-0"
+      >
+        <img
+          :src="brandMarkImg"
+          alt=""
+          aria-hidden="true"
+          class="w-5 h-5 object-contain shrink-0"
+        >
+        <h3 class="text-base font-medium text-foreground dark:text-foreground-dark">
+          {{ t('settings.title') }}
+        </h3>
+      </div>
       <button
-        class="p-1 rounded hover:bg-surface dark:hover:bg-surface-dark text-foreground dark:text-foreground-dark"
+        class="p-1.5 rounded-lg hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-foreground dark:hover:text-foreground-dark transition-colors flex items-center justify-center"
+        :aria-label="t('common.close')"
         @click="handleClose"
       >
-        ✕
+        <AppIcon
+          name="close"
+          :size="15"
+        />
       </button>
     </div>
 
@@ -472,11 +489,16 @@ const downloadAndInstall = async () => {
     />
 
     <!-- 使用统计 -->
-    <div class="border-t border-surface dark:border-surface-dark pt-4 mt-4">
-      <h4 class="text-sm font-medium text-foreground dark:text-foreground-dark mb-2">
-        {{ t('settings.stats.title') }}
+    <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4">
+      <h4 class="flex items-center gap-1.5 text-sm font-medium text-foreground dark:text-foreground-dark mb-2.5">
+        <AppIcon
+          name="bar-chart"
+          :size="14"
+          class="text-primary"
+        />
+        <span>{{ t('settings.stats.title') }}</span>
       </h4>
-      <div class="grid grid-cols-4 gap-2 text-center">
+      <div class="grid grid-cols-4 gap-2 text-center p-2.5 rounded-xl bg-surface/60 dark:bg-surface-dark/50 border border-black/5 dark:border-white/5">
         <div>
           <div class="text-base font-medium text-foreground dark:text-foreground-dark">
             {{ stats.count }}
@@ -535,10 +557,15 @@ const downloadAndInstall = async () => {
     </div>
 
     <!-- 软件更新 -->
-    <div class="border-t border-surface dark:border-surface-dark pt-4 mt-4">
+    <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4">
       <div class="flex items-center justify-between">
-        <h4 class="text-sm font-medium text-foreground dark:text-foreground-dark">
-          {{ t('settings.updater.title') }}
+        <h4 class="flex items-center gap-1.5 text-sm font-medium text-foreground dark:text-foreground-dark">
+          <AppIcon
+            name="refresh"
+            :size="14"
+            class="text-primary"
+          />
+          <span>{{ t('settings.updater.title') }}</span>
         </h4>
         <span
           v-if="appVersion"
@@ -580,9 +607,14 @@ const downloadAndInstall = async () => {
     </div>
 
     <!-- 浏览器扩展同步 -->
-    <div class="border-t border-surface dark:border-surface-dark pt-4 mt-4">
-      <h4 class="text-sm font-medium text-foreground dark:text-foreground-dark mb-1">
-        {{ t('nm.title') }}
+    <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4">
+      <h4 class="flex items-center gap-1.5 text-sm font-medium text-foreground dark:text-foreground-dark mb-1">
+        <AppIcon
+          name="link"
+          :size="14"
+          class="text-primary"
+        />
+        <span>{{ t('nm.title') }}</span>
       </h4>
       <p class="text-xs text-muted mb-2">
         {{ t('nm.hint') }}
@@ -609,19 +641,27 @@ const downloadAndInstall = async () => {
     </div>
 
     <!-- 导入导出 -->
-    <div class="border-t border-surface dark:border-surface-dark pt-4 mt-4">
+    <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4">
       <div class="flex gap-2 mb-3">
         <button
-          class="flex-1 px-3 py-2 rounded text-sm bg-surface dark:bg-surface-dark hover:bg-surface-hover-light dark:hover:bg-surface-hover-dark text-foreground dark:text-foreground-dark"
+          class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-sm bg-surface dark:bg-surface-dark hover:bg-surface-hover-light dark:hover:bg-surface-hover-dark text-foreground dark:text-foreground-dark transition-colors"
           @click="handleExport"
         >
-          {{ t('settings.importExport.export') }}
+          <AppIcon
+            name="download"
+            :size="14"
+          />
+          <span>{{ t('settings.importExport.export') }}</span>
         </button>
         <button
-          class="flex-1 px-3 py-2 rounded text-sm bg-surface dark:bg-surface-dark hover:bg-surface-hover-light dark:hover:bg-surface-hover-dark text-foreground dark:text-foreground-dark"
+          class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-sm bg-surface dark:bg-surface-dark hover:bg-surface-hover-light dark:hover:bg-surface-hover-dark text-foreground dark:text-foreground-dark transition-colors"
           @click="handleImport"
         >
-          {{ t('settings.importExport.import') }}
+          <AppIcon
+            name="upload"
+            :size="14"
+          />
+          <span>{{ t('settings.importExport.import') }}</span>
         </button>
       </div>
       <!-- 状态提示 -->
@@ -633,16 +673,24 @@ const downloadAndInstall = async () => {
       </div>
       <div class="flex gap-2">
         <button
-          class="flex-1 px-3 py-2 rounded text-sm bg-surface dark:bg-surface-dark hover:bg-surface-hover-light dark:hover:bg-surface-hover-dark text-foreground dark:text-foreground-dark"
+          class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-sm bg-surface dark:bg-surface-dark hover:bg-surface-hover-light dark:hover:bg-surface-hover-dark text-foreground dark:text-foreground-dark transition-colors"
           @click="openTemplateMarket"
         >
-          {{ t('market.title') }}
+          <AppIcon
+            name="book-open"
+            :size="14"
+          />
+          <span>{{ t('market.title') }}</span>
         </button>
         <button
-          class="flex-1 px-3 py-2 rounded text-sm bg-primary text-white hover:bg-primary-hover"
+          class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-sm bg-primary text-white hover:bg-primary-hover transition-colors"
           @click="showHelp"
         >
-          {{ t('common.help') }}
+          <AppIcon
+            name="help"
+            :size="14"
+          />
+          <span>{{ t('common.help') }}</span>
         </button>
       </div>
     </div>

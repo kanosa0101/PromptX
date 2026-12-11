@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { useSettingsStore } from '@/stores/settingsStore'
+import AppIcon from '@shared/ui/components/AppIcon.vue'
+import brandMarkImg from '@shared/ui/assets/brand-mark.png'
 
 const { t } = useI18n()
 
@@ -20,16 +22,31 @@ const handleClose = () => {
 </script>
 
 <template>
-  <div class="help-panel p-4 bg-white dark:bg-background-dark overflow-y-auto max-h-[400px] text-foreground dark:text-foreground-dark">
-    <div class="flex items-center justify-between mb-4">
-      <h3 class="text-base font-medium">
-        {{ t('help.title') }}
-      </h3>
+  <div class="help-panel p-4 bg-white dark:bg-background-dark text-foreground dark:text-foreground-dark">
+    <div class="flex items-center justify-between mb-4 pb-2 border-b border-black/5 dark:border-white/5">
+      <div
+        data-tauri-drag-region
+        class="flex items-center gap-2"
+      >
+        <img
+          :src="brandMarkImg"
+          alt=""
+          aria-hidden="true"
+          class="w-5 h-5 object-contain shrink-0"
+        >
+        <h3 class="text-base font-medium">
+          {{ t('help.title') }}
+        </h3>
+      </div>
       <button
-        class="icon-btn p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-700"
+        class="icon-btn p-1.5 rounded-lg hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-foreground dark:hover:text-foreground-dark flex items-center justify-center"
+        :aria-label="t('common.close')"
         @click="handleClose"
       >
-        ✕
+        <AppIcon
+          name="close"
+          :size="15"
+        />
       </button>
     </div>
 
