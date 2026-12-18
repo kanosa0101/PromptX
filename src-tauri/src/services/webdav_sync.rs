@@ -179,7 +179,7 @@ pub fn merge_synced_payload(
         |c| &c.id,
         |c| c.updated_at,
     );
-    clipboard_history.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    clipboard_history.sort_by_key(|c| std::cmp::Reverse(c.created_at));
     clipboard_history.truncate(crate::services::clipboard_monitor::MAX_CLIPBOARD_HISTORY);
 
     SyncedVaultPayload {

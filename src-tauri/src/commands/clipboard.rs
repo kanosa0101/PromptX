@@ -43,7 +43,7 @@ pub async fn paste_and_restore(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     text: String,
-    #[allow(non_snake_case)] plainOnly: Option<bool>,
+    plain_only: Option<bool>,
 ) -> Result<(), String> {
     suppress_capture_for(1_600);
     // 保存原始剪贴板内容
@@ -57,7 +57,7 @@ pub async fn paste_and_restore(
             .unwrap_or_default()
     };
 
-    let output_text = if plainOnly.unwrap_or(false) {
+    let output_text = if plain_only.unwrap_or(false) {
         text.replace("\r\n", "\n")
     } else {
         text
@@ -81,7 +81,7 @@ pub async fn paste_and_restore(
     let target_process = foreground_process_name();
     let behavior = resolve_paste_behavior(target_process.as_deref(), &rules);
 
-    if behavior.force_plain_text && !plainOnly.unwrap_or(false) {
+    if behavior.force_plain_text && !plain_only.unwrap_or(false) {
         let plain = output_text.replace("\r\n", "\n");
         let _ = app.clipboard().write_text(&plain);
     }
@@ -107,14 +107,14 @@ pub async fn paste_and_restore(
 pub async fn copy_text_only(
     app: tauri::AppHandle,
     text: String,
-    #[allow(non_snake_case)] hideAfter: Option<bool>,
+    hide_after: Option<bool>,
 ) -> Result<(), String> {
     suppress_capture_for(1_000);
     app.clipboard()
         .write_text(&text)
         .map_err(|e| e.to_string())?;
 
-    if hideAfter.unwrap_or(true) {
+    if hide_after.unwrap_or(true) {
         if let Some(window) = app.get_webview_window("main") {
             window.hide().unwrap_or_default();
             crate::commands::window::on_main_hidden(&app);

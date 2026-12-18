@@ -46,12 +46,9 @@ pub fn show_window(app: AppHandle) -> Result<(), String> {
 
 /// 动态切换主窗口单栏 / 双栏尺寸（Ctrl+\）
 #[tauri::command]
-pub fn set_main_window_mode(
-    app: AppHandle,
-    #[allow(non_snake_case)] dualPane: bool,
-) -> Result<(), String> {
+pub fn set_main_window_mode(app: AppHandle, dual_pane: bool) -> Result<(), String> {
     let window = app.get_webview_window("main").ok_or("Window not found")?;
-    let (w, h) = if dualPane {
+    let (w, h) = if dual_pane {
         (860.0_f64, 460.0_f64)
     } else {
         (600.0_f64, 420.0_f64)
