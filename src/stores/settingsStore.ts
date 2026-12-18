@@ -41,6 +41,15 @@ export const useSettingsStore = defineStore('settings', {
     optimizeThinking: false,
     clipboardOptimizeHotkey: 'Ctrl+Shift+B',
     optimizePreview: false,
+    aiPrivacyScrub: DEFAULT_SETTINGS.aiPrivacyScrub ?? true,
+    toolboxHotkey: DEFAULT_SETTINGS.toolboxHotkey ?? 'Ctrl+Shift+X',
+    ocrHotkey: DEFAULT_SETTINGS.ocrHotkey ?? 'Ctrl+Shift+Q',
+    pasteQueueHotkey: DEFAULT_SETTINGS.pasteQueueHotkey ?? 'Ctrl+Shift+G',
+    popupPlacement: DEFAULT_SETTINGS.popupPlacement ?? 'remember',
+    capsuleEnabled: DEFAULT_SETTINGS.capsuleEnabled ?? false,
+    clipboardMonitorEnabled: DEFAULT_SETTINGS.clipboardMonitorEnabled ?? true,
+    appPasteRules: [...(DEFAULT_SETTINGS.appPasteRules ?? [])],
+    webdav: { ...(DEFAULT_SETTINGS.webdav!) },
   }),
 
   actions: {

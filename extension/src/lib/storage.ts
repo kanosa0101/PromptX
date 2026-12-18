@@ -7,8 +7,8 @@
  */
 
 import type { ExtensionAppData } from '@/types'
-import { DEFAULT_APP_DATA, DEFAULT_SETTINGS } from '@/types'
-import type { Prompt, Space } from '@shared/types'
+import { DEFAULT_APP_DATA, DEFAULT_SETTINGS, DEFAULT_WEBDAV_SETTINGS } from '@/types'
+import type { ClipboardEntry, Prompt, Space } from '@shared/types'
 import { isNmConnected, nmRequest } from './nm'
 
 export const STORAGE_KEY = 'promptx_data'
@@ -21,8 +21,19 @@ export async function loadLocalAppData(): Promise<ExtensionAppData> {
     const result = await chrome.storage.local.get(STORAGE_KEY)
     if (result[STORAGE_KEY]) {
       const data = result[STORAGE_KEY] as ExtensionAppData
-      // 合并默认设置：兼容旧版本数据（补齐新增的 AI 设置字段）
-      return { ...data, settings: { ...DEFAULT_SETTINGS, ...(data.settings || {}) } }
+      // 合并默认设置：兼容旧版本数据（补齐新增的 AI 脱敏、WebDAV 与剪贴板历史字段）
+      return {
+        ...data,
+        clipboardHistory: Array.isArray(data.clipboardHistory) ? data.clipboardHistory : [],
+        settings: {
+          ...DEFAULT_SETTINGS,
+          ...(data.settings || {}),
+          webdav: {
+            ...DEFAULT_WEBDAV_SETTINGS,
+            ...(data.settings?.webdav || {}),
+          },
+        },
+      }
     }
     return DEFAULT_APP_DATA
   } catch {
@@ -38,11 +49,16 @@ export async function loadAppData(): Promise<ExtensionAppData> {
   const local = await loadLocalAppData()
   if (!isNmConnected()) return local
   try {
-    const response = await nmRequest<{ data: { spaces?: Space[]; prompts?: Prompt[] } }>('getAppData')
+    const response = await nmRequest<{
+      data: { spaces?: Space[]; prompts?: Prompt[]; clipboardHistory?: ClipboardEntry[] }
+    }>('getAppData')
     return {
       ...local,
       spaces: response.data.spaces || [],
       prompts: response.data.prompts || [],
+      clipboardHistory: Array.isArray(response.data.clipboardHistory)
+        ? response.data.clipboardHistory
+        : (local.clipboardHistory || []),
     }
   } catch {
     return local
@@ -137,11 +153,16 @@ export function mutateAppData<T>(mutate: (data: ExtensionAppData) => T | Promise
       let viaNm = false
       if (isNmConnected()) {
         try {
-          const remote = await nmRequest<{ data: { spaces?: Space[]; prompts?: Prompt[] } }>('getAppData')
+          const remote = await nmRequest<{
+            data: { spaces?: Space[]; prompts?: Prompt[]; clipboardHistory?: ClipboardEntry[] }
+          }>('getAppData')
           data = {
             ...local,
             spaces: remote.data.spaces || [],
             prompts: remote.data.prompts || [],
+            clipboardHistory: Array.isArray(remote.data.clipboardHistory)
+              ? remote.data.clipboardHistory
+              : (local.clipboardHistory || []),
           }
           viaNm = true
         } catch {

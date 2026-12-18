@@ -9,6 +9,9 @@ import { isTauri } from '@/utils/isTauri'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { useUiStore } from '@/stores/uiStore'
 import { usePromptStore } from '@/stores/promptStore'
+import { useClipboardStore } from '@/stores/clipboardStore'
+import type { AppPasteRule, PopupPlacement, WebDavSettings } from '@/types'
+import { DEFAULT_WEBDAV_SETTINGS } from '@/types'
 import HotkeyRow from './HotkeyRow.vue'
 import AiSettingsSection from './AiSettingsSection.vue'
 import AppIcon from '@shared/ui/components/AppIcon.vue'
@@ -18,6 +21,7 @@ const { t } = useI18n()
 const settingsStore = useSettingsStore()
 const uiStore = useUiStore()
 const promptStore = usePromptStore()
+const clipboardStore = useClipboardStore()
 
 const emit = defineEmits<{
   close: []
@@ -67,8 +71,105 @@ const onMaxResultsChange = (e: Event) => {
 const importStatus = ref<string | null>(null)
 
 // 快捷键捕获状态（记录正在捕获哪个快捷键；按键监听挂在本面板）
-type HotkeyField = 'globalHotkey' | 'optimizeHotkey' | 'clipboardOptimizeHotkey'
+type HotkeyField =
+  | 'globalHotkey'
+  | 'optimizeHotkey'
+  | 'clipboardOptimizeHotkey'
+  | 'toolboxHotkey'
+  | 'ocrHotkey'
+  | 'pasteQueueHotkey'
 const capturingField = ref<HotkeyField | null>(null)
+
+const popupPlacement = computed({
+  get: () => (settingsStore.popupPlacement || 'remember') as PopupPlacement,
+  set: (v: PopupPlacement) => {
+    settingsStore.updateSettings({ popupPlacement: v })
+  },
+})
+const capsuleEnabled = computed({
+  get: () => !!settingsStore.capsuleEnabled,
+  set: (v: boolean) => {
+    settingsStore.updateSettings({ capsuleEnabled: v })
+  },
+})
+const clipboardMonitorEnabled = computed({
+  get: () => settingsStore.clipboardMonitorEnabled !== false,
+  set: (v: boolean) => {
+    settingsStore.updateSettings({ clipboardMonitorEnabled: v })
+  },
+})
+const toolboxHotkey = computed(() => settingsStore.toolboxHotkey || 'Ctrl+Shift+X')
+const ocrHotkey = computed(() => settingsStore.ocrHotkey || 'Ctrl+Shift+Q')
+const pasteQueueHotkey = computed(() => settingsStore.pasteQueueHotkey || 'Ctrl+Shift+G')
+
+// 分应用粘贴规则编辑
+const newRulePattern = ref('')
+const newRuleShortcut = ref<AppPasteRule['shortcutMode']>('auto')
+const newRuleFormat = ref<AppPasteRule['formatMode']>('follow')
+const newRuleDelay = ref(500)
+const appPasteRules = computed(() => settingsStore.appPasteRules || [])
+
+const addPasteRule = () => {
+  const pattern = newRulePattern.value.trim()
+  if (!pattern) return
+  const next: AppPasteRule[] = [
+    ...appPasteRules.value,
+    {
+      id: `rule_${Date.now()}`,
+      appPattern: pattern,
+      shortcutMode: newRuleShortcut.value,
+      formatMode: newRuleFormat.value,
+      delayMs: newRuleDelay.value,
+    },
+  ]
+  settingsStore.updateSettings({ appPasteRules: next })
+  newRulePattern.value = ''
+}
+
+const removePasteRule = (id: string) => {
+  const next = appPasteRules.value.filter((r) => r.id !== id)
+  settingsStore.updateSettings({ appPasteRules: next })
+}
+
+// WebDAV E2EE 同步配置
+const webdavForm = ref<WebDavSettings>({
+  ...DEFAULT_WEBDAV_SETTINGS,
+  ...(settingsStore.webdav || {}),
+})
+const showWebdavPass = ref(false)
+const showWebdavPhrase = ref(false)
+const webdavSyncing = ref(false)
+const webdavMessage = ref<string | null>(null)
+
+const saveWebdav = async () => {
+  await settingsStore.updateSettings({
+    webdav: { ...webdavForm.value },
+  })
+}
+
+const runWebdavSync = async () => {
+  if (!webdavForm.value.url.trim() || !webdavForm.value.syncPassphrase.trim()) {
+    webdavMessage.value = t('webdav.missingPassphrase')
+    return
+  }
+  webdavSyncing.value = true
+  webdavMessage.value = null
+  try {
+    await saveWebdav()
+    if (isTauri()) {
+      const res = await invoke<{ prompts_count: number; syncedAt: string }>('sync_webdav')
+      webdavForm.value.lastSyncAt = res.syncedAt
+      await Promise.all([promptStore.loadPrompts(), clipboardStore.loadHistory()])
+      webdavMessage.value = t('webdav.syncSuccess', { prompts: res.prompts_count })
+    }
+  } catch (err) {
+    webdavMessage.value = t('webdav.syncFailed', {
+      error: err instanceof Error ? err.message : String(err),
+    })
+  } finally {
+    webdavSyncing.value = false
+  }
+}
 
 // 透明度防抖
 let opacityTimer: ReturnType<typeof setTimeout> | null = null
@@ -109,11 +210,8 @@ const handleHotkeyCapture = async (e: KeyboardEvent) => {
           await invoke('register_hotkey', { hotkey: fullHotkey })
         }
         await settingsStore.changeHotkey(fullHotkey)
-      } else if (field === 'optimizeHotkey') {
-        // 保存后 update_settings 会统一重注册全部快捷键
-        await settingsStore.updateSettings({ optimizeHotkey: fullHotkey })
       } else {
-        await settingsStore.updateSettings({ clipboardOptimizeHotkey: fullHotkey })
+        await settingsStore.updateSettings({ [field]: fullHotkey })
       }
       importStatus.value = t('settings.hotkey.updated', { hotkey: fullHotkey })
       await refreshHotkeyStatus()
@@ -480,6 +578,182 @@ const downloadAndInstall = async () => {
       >
     </div>
 
+    <!-- 窗口定位、贴边胶囊与快捷工具热键 -->
+    <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4 space-y-1.5">
+      <h4 class="flex items-center gap-1.5 text-sm font-medium text-foreground dark:text-foreground-dark mb-1">
+        <AppIcon
+          name="sliders"
+          :size="14"
+          class="text-primary"
+        />
+        <span>{{ t('windowSettings.sectionTitle') }}</span>
+      </h4>
+
+      <div class="setting-item flex items-center justify-between py-1.5">
+        <span class="setting-label text-sm text-foreground dark:text-foreground-dark">{{ t('windowSettings.placementLabel') }}</span>
+        <select
+          v-model="popupPlacement"
+          class="px-2.5 py-1 rounded border border-black/10 dark:border-white/10 text-xs bg-transparent text-foreground dark:text-foreground-dark"
+        >
+          <option
+            v-for="mode in (['remember', 'center', 'edge', 'cursor', 'caret'] as const)"
+            :key="mode"
+            :value="mode"
+            class="bg-white dark:bg-background-dark"
+          >
+            {{ t(`windowSettings.placements.${mode}`) }}
+          </option>
+        </select>
+      </div>
+
+      <div
+        class="setting-item flex items-center justify-between py-1.5"
+        :title="t('windowSettings.capsuleHint')"
+      >
+        <span class="setting-label text-sm text-foreground dark:text-foreground-dark">{{ t('windowSettings.capsuleLabel') }}</span>
+        <input
+          v-model="capsuleEnabled"
+          type="checkbox"
+          class="w-4 h-4"
+        >
+      </div>
+
+      <div class="setting-item flex items-center justify-between py-1.5">
+        <span class="setting-label text-sm text-foreground dark:text-foreground-dark">{{ t('tabs.clipboard') }}</span>
+        <input
+          v-model="clipboardMonitorEnabled"
+          type="checkbox"
+          class="w-4 h-4"
+        >
+      </div>
+
+      <HotkeyRow
+        :label="t('windowSettings.toolboxHotkey')"
+        :hotkey="toolboxHotkey"
+        :capturing="capturingField === 'toolboxHotkey'"
+        @start="startHotkeyCapture('toolboxHotkey')"
+        @cancel="cancelHotkeyCapture"
+      />
+      <HotkeyRow
+        :label="t('windowSettings.ocrHotkey')"
+        :hotkey="ocrHotkey"
+        :capturing="capturingField === 'ocrHotkey'"
+        @start="startHotkeyCapture('ocrHotkey')"
+        @cancel="cancelHotkeyCapture"
+      />
+      <HotkeyRow
+        :label="t('windowSettings.pasteQueueHotkey')"
+        :hotkey="pasteQueueHotkey"
+        :capturing="capturingField === 'pasteQueueHotkey'"
+        @start="startHotkeyCapture('pasteQueueHotkey')"
+        @cancel="cancelHotkeyCapture"
+      />
+    </div>
+
+    <!-- 分应用粘贴适配规则 -->
+    <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4">
+      <h4 class="flex items-center gap-1.5 text-sm font-medium text-foreground dark:text-foreground-dark mb-1">
+        <AppIcon
+          name="wrench"
+          :size="14"
+          class="text-primary"
+        />
+        <span>{{ t('appRules.sectionTitle') }}</span>
+      </h4>
+      <p class="text-xs text-muted mb-2">
+        {{ t('appRules.hint') }}
+      </p>
+      <div class="flex flex-wrap gap-1.5 mb-2">
+        <input
+          v-model="newRulePattern"
+          type="text"
+          :placeholder="t('appRules.patternPlaceholder')"
+          class="flex-1 min-w-[140px] px-2 py-1 rounded border border-black/10 dark:border-white/10 text-xs bg-transparent"
+        >
+        <select
+          v-model="newRuleShortcut"
+          class="px-2 py-1 rounded border border-black/10 dark:border-white/10 text-xs bg-transparent"
+        >
+          <option
+            value="auto"
+            class="bg-white dark:bg-background-dark"
+          >
+            {{ t('appRules.shortcutModes.auto') }}
+          </option>
+          <option
+            value="ctrl_v"
+            class="bg-white dark:bg-background-dark"
+          >
+            {{ t('appRules.shortcutModes.ctrl_v') }}
+          </option>
+          <option
+            value="ctrl_shift_v"
+            class="bg-white dark:bg-background-dark"
+          >
+            {{ t('appRules.shortcutModes.ctrl_shift_v') }}
+          </option>
+        </select>
+        <select
+          v-model="newRuleFormat"
+          class="px-2 py-1 rounded border border-black/10 dark:border-white/10 text-xs bg-transparent"
+        >
+          <option
+            value="follow"
+            class="bg-white dark:bg-background-dark"
+          >
+            {{ t('appRules.formatModes.follow') }}
+          </option>
+          <option
+            value="plain"
+            class="bg-white dark:bg-background-dark"
+          >
+            {{ t('appRules.formatModes.plain') }}
+          </option>
+        </select>
+        <select
+          v-model.number="newRuleDelay"
+          class="px-2 py-1 rounded border border-black/10 dark:border-white/10 text-xs bg-transparent"
+        >
+          <option
+            v-for="ms in [300, 500, 800, 1200]"
+            :key="ms"
+            :value="ms"
+            class="bg-white dark:bg-background-dark"
+          >
+            {{ ms }}ms
+          </option>
+        </select>
+        <button
+          class="px-2.5 py-1 rounded text-xs bg-primary text-white hover:bg-primary-hover"
+          @click="addPasteRule"
+        >
+          {{ t('appRules.addRule') }}
+        </button>
+      </div>
+      <div
+        v-if="appPasteRules.length > 0"
+        class="space-y-1"
+      >
+        <div
+          v-for="rule in appPasteRules"
+          :key="rule.id"
+          class="flex items-center justify-between gap-2 px-2 py-1 rounded bg-surface/60 dark:bg-surface-dark/50 text-xs"
+        >
+          <div class="flex items-center gap-2 min-w-0 truncate">
+            <span class="font-mono font-medium">{{ rule.appPattern }}</span>
+            <span class="text-muted">{{ t(`appRules.shortcutModes.${rule.shortcutMode}`) }}</span>
+            <span class="text-muted">{{ t('appRules.delayMs', { ms: rule.delayMs }) }}</span>
+          </div>
+          <button
+            class="text-error hover:underline shrink-0"
+            @click="removePasteRule(rule.id)"
+          >
+            {{ t('appRules.deleteRule') }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- AI 优化设置 -->
     <AiSettingsSection
       :capturing-field="capturingField"
@@ -487,6 +761,89 @@ const downloadAndInstall = async () => {
       @cancel="cancelHotkeyCapture"
       @status="(message) => (importStatus = message)"
     />
+
+    <!-- E2EE WebDAV 同步 -->
+    <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4 space-y-2">
+      <div class="flex items-center justify-between">
+        <h4 class="flex items-center gap-1.5 text-sm font-medium text-foreground dark:text-foreground-dark">
+          <AppIcon
+            name="cloud"
+            :size="14"
+            class="text-primary"
+          />
+          <span>{{ t('webdav.sectionTitle') }}</span>
+        </h4>
+        <button
+          class="px-3 py-1 rounded-md text-xs bg-primary text-white hover:bg-primary-hover disabled:opacity-50"
+          :disabled="webdavSyncing"
+          @click="runWebdavSync"
+        >
+          {{ webdavSyncing ? t('webdav.syncing') : t('webdav.syncNow') }}
+        </button>
+      </div>
+      <p class="text-xs text-muted">
+        {{ t('webdav.hint') }}
+      </p>
+      <div class="grid grid-cols-2 gap-2">
+        <input
+          v-model="webdavForm.url"
+          type="text"
+          :placeholder="t('webdav.urlPlaceholder')"
+          class="col-span-2 px-2 py-1 rounded border border-black/10 dark:border-white/10 text-xs bg-transparent"
+          @blur="saveWebdav"
+        >
+        <input
+          v-model="webdavForm.username"
+          type="text"
+          :placeholder="t('webdav.usernameLabel')"
+          class="px-2 py-1 rounded border border-black/10 dark:border-white/10 text-xs bg-transparent"
+          @blur="saveWebdav"
+        >
+        <div class="flex items-center px-2 py-1 rounded border border-black/10 dark:border-white/10 gap-1">
+          <input
+            v-model="webdavForm.password"
+            :type="showWebdavPass ? 'text' : 'password'"
+            :placeholder="t('webdav.passwordLabel')"
+            class="min-w-0 flex-1 text-xs bg-transparent outline-none"
+            @blur="saveWebdav"
+          >
+          <button
+            class="text-muted hover:text-foreground"
+            @click="showWebdavPass = !showWebdavPass"
+          >
+            <AppIcon
+              :name="showWebdavPass ? 'eye-off' : 'eye'"
+              :size="12"
+            />
+          </button>
+        </div>
+        <div class="col-span-2 flex items-center px-2 py-1 rounded border border-black/10 dark:border-white/10 gap-1">
+          <input
+            v-model="webdavForm.syncPassphrase"
+            :type="showWebdavPhrase ? 'text' : 'password'"
+            :placeholder="t('webdav.passphraseLabel')"
+            class="min-w-0 flex-1 text-xs bg-transparent outline-none"
+            @blur="saveWebdav"
+          >
+          <button
+            class="text-muted hover:text-foreground"
+            @click="showWebdavPhrase = !showWebdavPhrase"
+          >
+            <AppIcon
+              :name="showWebdavPhrase ? 'eye-off' : 'eye'"
+              :size="12"
+            />
+          </button>
+        </div>
+      </div>
+      <div class="flex items-center justify-between text-[11px] text-muted">
+        <span>{{ webdavForm.lastSyncAt ? t('webdav.lastSynced', { time: webdavForm.lastSyncAt.slice(0, 16).replace('T', ' ') }) : t('webdav.neverSynced') }}</span>
+        <span
+          v-if="webdavMessage"
+          class="text-primary truncate max-w-[60%]"
+        >{{ webdavMessage }}</span>
+      </div>
+    </div>
 
     <!-- 使用统计 -->
     <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4">

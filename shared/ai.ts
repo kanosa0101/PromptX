@@ -3,6 +3,7 @@
  */
 
 import { DEFAULT_OPTIMIZE_TEMPLATE, type AiSettings } from './types'
+import { scrubSensitiveText, restoreSensitiveText } from './privacyScrubber'
 
 /** AI 请求配置（来自设置） */
 export type AiConfig = AiSettings
@@ -271,13 +272,38 @@ export async function optimizeText(
   text: string,
   signal?: AbortSignal,
   onDelta?: StreamDeltaHandler,
+  onScrubbed?: (count: number) => void,
 ): Promise<string> {
-  const userText =
+  const truncated =
     text.length > MAX_INPUT_CHARS ? text.slice(0, MAX_INPUT_CHARS) : text
-  return chat(config, [
-    { role: 'system', content: config.optimizeTemplate || DEFAULT_OPTIMIZE_TEMPLATE },
-    { role: 'user', content: userText },
-  ], signal, onDelta)
+
+  // 开启隐私脱敏时，发往模型前可逆掩码 API Key / JWT / 私有 IP 等敏感凭据，输出后再精准还原
+  const shouldScrub = config.aiPrivacyScrub !== false
+  const scrubResult = shouldScrub
+    ? scrubSensitiveText(truncated)
+    : { scrubbedText: truncated, replacements: [] }
+
+  if (scrubResult.replacements.length > 0) {
+    onScrubbed?.(scrubResult.replacements.length)
+  }
+
+  const wrappedDelta: StreamDeltaHandler | undefined = onDelta
+    ? (delta, full) => {
+        onDelta(delta, restoreSensitiveText(full, scrubResult.replacements))
+      }
+    : undefined
+
+  const optimized = await chat(
+    config,
+    [
+      { role: 'system', content: config.optimizeTemplate || DEFAULT_OPTIMIZE_TEMPLATE },
+      { role: 'user', content: scrubResult.scrubbedText },
+    ],
+    signal,
+    wrappedDelta,
+  )
+
+  return restoreSensitiveText(optimized, scrubResult.replacements)
 }
 
 /** 测试连接：发送一条最小请求，返回模型回复 */

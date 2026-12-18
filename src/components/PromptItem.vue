@@ -9,6 +9,7 @@ import AppIcon from '@shared/ui/components/AppIcon.vue'
 const props = defineProps<{
   prompt: SearchResult
   selected: boolean
+  index?: number
 }>()
 
 defineEmits<{
@@ -48,6 +49,11 @@ const handleEdit = () => {
 // 收藏/取消收藏（收藏项在列表中置顶展示）
 const handleToggleFavorite = () => {
   promptStore.updatePrompt(props.prompt.id, { favorite: !props.prompt.favorite })
+}
+
+// 置顶/取消置顶
+const handleTogglePin = () => {
+  promptStore.togglePinPrompt(props.prompt)
 }
 
 // 删除
@@ -104,11 +110,25 @@ const handleDelete = () => {
     </div>
 
     <!-- 标题与内容摘要：内容经 highlightMatches 转义（shared/search.ts，有 XSS 测试覆盖） -->
+    <div class="flex items-center gap-1.5 min-w-0 pr-16">
+      <span
+        v-if="index !== undefined && index < 9"
+        class="shrink-0 text-[10px] font-mono px-1 py-0 rounded bg-surface dark:bg-surface-dark text-muted"
+      >#{{ index + 1 }}</span>
+      <AppIcon
+        v-if="prompt.pinned"
+        name="pin"
+        :size="12"
+        class="text-primary shrink-0"
+      />
+      <!-- eslint-disable vue/no-v-html -->
+      <div
+        class="font-medium text-sm text-foreground dark:text-foreground-dark truncate"
+        v-html="formatTitle(prompt)"
+      />
+      <!-- eslint-enable vue/no-v-html -->
+    </div>
     <!-- eslint-disable vue/no-v-html -->
-    <div
-      class="font-medium text-sm text-foreground dark:text-foreground-dark"
-      v-html="formatTitle(prompt)"
-    />
     <div
       class="text-xs text-muted mt-1 line-clamp-1"
       v-html="formatContent(prompt)"
@@ -126,6 +146,18 @@ const handleDelete = () => {
           {{ tag }}
         </span>
       </div>
+      <button
+        class="shrink-0 p-0.5 rounded transition-colors flex items-center justify-center"
+        :class="prompt.pinned ? 'text-primary' : 'text-muted/45 hover:text-primary'"
+        :aria-label="prompt.pinned ? t('preview.unpinTop') : t('preview.pinTop')"
+        :title="prompt.pinned ? t('preview.unpinTop') : t('preview.pinTop')"
+        @click.stop="handleTogglePin"
+      >
+        <AppIcon
+          name="pin"
+          :size="12"
+        />
+      </button>
       <button
         class="shrink-0 p-0.5 rounded transition-colors flex items-center justify-center"
         :class="prompt.favorite ? 'text-amber-400' : 'text-muted/50 hover:text-amber-400'"

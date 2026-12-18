@@ -1,11 +1,93 @@
 import Fuse from 'fuse.js'
 import { pinyin } from 'pinyin-pro'
-import type { Prompt, SearchResult } from './types'
+import type { ClipboardEntry, MatchResult, Prompt, SearchResult, Space } from './types'
 
 /**
  * 搜索与高亮（桌面端 + 浏览器扩展端共用）
- * 含 Fuse 缓存与拼音首字母/全拼匹配
+ * 支持：五维检索（关键词模糊、拼音首字母/全拼、前缀过滤 tag:/space:/fav:/pin:/has:var、/正则/）
  */
+
+export interface SearchOptions {
+  /** 空间列表（解析 space:<名称> 前缀过滤时使用） */
+  spaces?: Space[]
+}
+
+interface ParsedPromptQuery {
+  tags: string[]
+  spaceTokens: string[]
+  requireFav: boolean
+  requirePin: boolean
+  requireVar: boolean
+  regex: RegExp | null
+  remainder: string
+}
+
+/** 解析前缀过滤器（tag:/space:/fav:true/is:fav/pin:true/is:pin/has:var）与 /regex/ */
+export function parseSearchQuery(rawQuery: string): ParsedPromptQuery {
+  const tags: string[] = []
+  const spaceTokens: string[] = []
+  let requireFav = false
+  let requirePin = false
+  let requireVar = false
+  const textParts: string[] = []
+
+  const tokens = rawQuery.trim().split(/\s+/).filter(Boolean)
+  for (const token of tokens) {
+    const lower = token.toLowerCase()
+    if (lower.startsWith('tag:') && token.length > 4) {
+      tags.push(token.slice(4).toLowerCase())
+    } else if (lower.startsWith('space:') && token.length > 6) {
+      spaceTokens.push(token.slice(6).toLowerCase())
+    } else if (lower === 'fav:true' || lower === 'fav:1' || lower === 'is:fav') {
+      requireFav = true
+    } else if (lower === 'pin:true' || lower === 'pin:1' || lower === 'is:pin') {
+      requirePin = true
+    } else if (lower === 'has:var' || lower === 'is:var' || lower === 'var:true') {
+      requireVar = true
+    } else {
+      textParts.push(token)
+    }
+  }
+
+  const remainder = textParts.join(' ').trim()
+  let regex: RegExp | null = null
+  const regexMatch = remainder.match(/^\/(.+)\/([gimsuy]*)$/)
+  if (regexMatch) {
+    try {
+      const flags = regexMatch[2].replace(/[gy]/g, '')
+      regex = new RegExp(regexMatch[1], flags || 'i')
+    } catch {
+      regex = null
+    }
+  }
+
+  return {
+    tags,
+    spaceTokens,
+    requireFav,
+    requirePin,
+    requireVar,
+    regex,
+    remainder,
+  }
+}
+
+function collectRegexIndices(text: string, regex: RegExp): Array<[number, number]> {
+  const globalFlags = regex.flags.includes('g') ? regex.flags : `${regex.flags}g`
+  const scanner = new RegExp(regex.source, globalFlags)
+  const indices: Array<[number, number]> = []
+  let match: RegExpExecArray | null
+  let safety = 0
+  while ((match = scanner.exec(text)) !== null && safety < 50) {
+    safety += 1
+    if (match[0].length === 0) {
+      scanner.lastIndex += 1
+      continue
+    }
+    indices.push([match.index, match.index + match[0].length - 1])
+  }
+  return indices
+}
 
 /**
  * 获取字符串的拼音首字母
@@ -36,11 +118,7 @@ const fuseOptions = {
   findAllMatches: true,
 }
 
-// Fuse 实例缓存（按空间 ID 缓存）
-// 以「过滤前列表的引用」判断失效：引用不同即重建。
-// 调用方传入稳定引用（computed 缓存的排序列表）时逐键搜索不再重复建索引；
-// 任何增删改都会产生新引用，缓存随之正确失效（也不会出现按位置比对
-// 检测不到内容原地变更、索引读到旧内容的脏缓存问题）
+// Fuse 实例缓存（按过滤集 key 缓存）
 const fuseCache = new Map<string, { source: Prompt[]; fuse: Fuse<Prompt> }>()
 
 /**
@@ -92,25 +170,98 @@ function getPinyinIndex(p: Prompt): PinyinIndex {
   return idx
 }
 
-/**
- * 搜索提示词（支持拼音匹配和模糊搜索）
- */
-export function searchPrompts(prompts: Prompt[], query: string, spaceId?: string): SearchResult[] {
-  // 先按空间过滤
-  const filtered = spaceId ? prompts.filter((p) => p.spaceId === spaceId) : prompts
+function matchesStructuredFilters(
+  prompt: Prompt,
+  parsed: ParsedPromptQuery,
+  spaces?: Space[],
+): boolean {
+  if (parsed.requireFav && !prompt.favorite) return false
+  if (parsed.requirePin && !prompt.pinned) return false
+  if (parsed.requireVar && (!prompt.variables || prompt.variables.length === 0)) return false
 
-  // 如果没有查询词，返回所有结果
-  if (!query.trim()) {
+  for (const tagQuery of parsed.tags) {
+    const hit = prompt.tags.some((t) => t.toLowerCase().includes(tagQuery))
+    if (!hit) return false
+  }
+
+  if (parsed.spaceTokens.length > 0) {
+    const spaceObj = spaces?.find((s) => s.id === prompt.spaceId)
+    const spaceNameLower = spaceObj?.name.toLowerCase() ?? ''
+    const spaceIdLower = prompt.spaceId.toLowerCase()
+    const ok = parsed.spaceTokens.every(
+      (token) => spaceIdLower.includes(token) || spaceNameLower.includes(token),
+    )
+    if (!ok) return false
+  }
+
+  return true
+}
+
+/**
+ * 列表显示统一排序：置顶 > 收藏 > 创建时间倒序
+ */
+export function sortPromptsForDisplay<T extends Prompt>(prompts: readonly T[]): T[] {
+  return [...prompts].sort((a, b) => {
+    const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)
+    if (pinDiff !== 0) return pinDiff
+    const favDiff = (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0)
+    if (favDiff !== 0) return favDiff
+    return b.createdAt.localeCompare(a.createdAt)
+  })
+}
+
+/**
+ * 搜索提示词（支持拼音、模糊搜索、前缀过滤、/正则/）
+ */
+export function searchPrompts(
+  prompts: Prompt[],
+  query: string,
+  spaceId?: string,
+  options?: SearchOptions,
+): SearchResult[] {
+  const parsed = parseSearchQuery(query)
+  const hasStructured =
+    parsed.tags.length > 0 ||
+    parsed.spaceTokens.length > 0 ||
+    parsed.requireFav ||
+    parsed.requirePin ||
+    parsed.requireVar
+
+  // 指定了显式 space: 前缀时允许跨当前标签匹配；否则按 spaceId 过滤
+  const activeSpaceId = parsed.spaceTokens.length > 0 ? undefined : spaceId
+  const baseList = activeSpaceId ? prompts.filter((p) => p.spaceId === activeSpaceId) : prompts
+  const filtered = hasStructured
+    ? baseList.filter((p) => matchesStructuredFilters(p, parsed, options?.spaces))
+    : baseList
+
+  // 无文本查询词时返回过滤结果
+  if (!parsed.remainder) {
     return filtered.map((p) => ({ ...p }))
   }
 
-  const queryLower = query.toLowerCase()
+  // 正则搜索分支（/pattern/flags）
+  if (parsed.regex) {
+    const regex = parsed.regex
+    const hits: SearchResult[] = []
+    for (const p of filtered) {
+      const titleIndices = collectRegexIndices(p.title, regex)
+      const contentIndices = collectRegexIndices(p.content, regex)
+      const tagHit = p.tags.some((t) => regex.test(t))
+      if (titleIndices.length > 0 || contentIndices.length > 0 || tagHit) {
+        const matches: MatchResult[] = []
+        if (titleIndices.length > 0) matches.push({ key: 'title', indices: titleIndices })
+        if (contentIndices.length > 0) matches.push({ key: 'content', indices: contentIndices })
+        hits.push({ ...p, matches })
+      }
+    }
+    return hits
+  }
 
-  // 检查是否为拼音查询（纯字母）
+  const queryLower = parsed.remainder.toLowerCase()
+
+  // 纯字母走拼音/英文混合检索
   const isPinyinQuery = /^[a-zA-Z]+$/.test(queryLower)
-
   if (isPinyinQuery) {
-    // 拼音搜索：匹配首字母或完整拼音（索引跨按键缓存）
     return filtered
       .filter((p) => {
         const idx = getPinyinIndex(p)
@@ -118,10 +269,8 @@ export function searchPrompts(prompts: Prompt[], query: string, spaceId?: string
           idx.titleInitials.includes(queryLower) ||
           idx.titleFull.includes(queryLower) ||
           idx.contentInitials.includes(queryLower) ||
-          // 也支持中文标题的英文部分匹配
           idx.titleLower.includes(queryLower) ||
           idx.contentLower.includes(queryLower) ||
-          // 也搜索标签
           idx.tagFull.includes(queryLower) ||
           idx.tagLower.includes(queryLower)
         )
@@ -129,9 +278,11 @@ export function searchPrompts(prompts: Prompt[], query: string, spaceId?: string
       .map((p) => ({ ...p }))
   }
 
-  // Fuse.js 模糊搜索（使用缓存实例；传源列表，过滤在缓存层内部做）
-  const fuse = getFuseInstance(prompts, spaceId)
-  const results = fuse.search(query)
+  // 当存在前缀过滤时在 filtered 上新建轻量 Fuse；否则复用空间缓存实例
+  const fuse = hasStructured
+    ? new Fuse(filtered, fuseOptions)
+    : getFuseInstance(prompts, activeSpaceId)
+  const results = fuse.search(parsed.remainder)
 
   return results.map((r) => ({
     ...r.item,
@@ -140,6 +291,67 @@ export function searchPrompts(prompts: Prompt[], query: string, spaceId?: string
       indices: m.indices as Array<[number, number]>,
     })),
   }))
+}
+
+/** 搜索轻量剪贴板历史条目（支持 app:<进程名> / pin:true / /regex/ / 拼音与关键字） */
+export function searchClipboardEntries(
+  entries: ClipboardEntry[],
+  query: string,
+): ClipboardEntry[] {
+  const tokens = query.trim().split(/\s+/).filter(Boolean)
+  let appToken = ''
+  let pinOnly = false
+  const textTokens: string[] = []
+
+  for (const tok of tokens) {
+    const lower = tok.toLowerCase()
+    if (lower.startsWith('app:') && tok.length > 4) {
+      appToken = lower.slice(4)
+    } else if (lower === 'pin:true' || lower === 'is:pin') {
+      pinOnly = true
+    } else {
+      textTokens.push(tok)
+    }
+  }
+
+  let list = [...entries].sort((a, b) => {
+    const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)
+    if (pinDiff !== 0) return pinDiff
+    return b.createdAt.localeCompare(a.createdAt)
+  })
+
+  if (pinOnly) {
+    list = list.filter((e) => e.pinned)
+  }
+  if (appToken) {
+    list = list.filter((e) => (e.sourceApp ?? '').toLowerCase().includes(appToken))
+  }
+
+  const remainder = textTokens.join(' ').trim()
+  if (!remainder) return list
+
+  const regexMatch = remainder.match(/^\/(.+)\/([gimsuy]*)$/)
+  if (regexMatch) {
+    try {
+      const re = new RegExp(regexMatch[1], regexMatch[2].replace(/[gy]/g, '') || 'i')
+      return list.filter((e) => re.test(e.text) || re.test(e.sourceApp ?? ''))
+    } catch {
+      // 正则语法不完整时退回子串搜索
+    }
+  }
+
+  const lower = remainder.toLowerCase()
+  const isAsciiLetters = /^[a-z]+$/.test(lower)
+  return list.filter((e) => {
+    if (e.text.toLowerCase().includes(lower) || (e.sourceApp ?? '').toLowerCase().includes(lower)) {
+      return true
+    }
+    if (isAsciiLetters) {
+      const sample = e.text.slice(0, 200)
+      return getPinyinInitials(sample).includes(lower) || getPinyinFull(sample).includes(lower)
+    }
+    return false
+  })
 }
 
 /**

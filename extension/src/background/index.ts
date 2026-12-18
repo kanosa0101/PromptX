@@ -23,12 +23,23 @@ chrome.commands.onCommand.addListener(async (command) => {
 
   if (command === 'optimize-selection') {
     await runOptimizeFlow()
+    return
+  }
+
+  if (command === 'open-toolbox') {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    if (tab?.windowId) {
+      pendingPanelTab = 'toolbox'
+      chrome.sidePanel.open({ windowId: tab.windowId })
+      notifySidepanel({ action: 'px-open-toolbox' })
+    }
   }
 })
 
 // Side Panel 连接状态（长连接端口，页面关闭即断开）
 // 优化结果「预览确认」仅在 Side Panel 打开时可用（MV3 无法凭代码打开面板）
 let sidepanelConnected = false
+let pendingPanelTab: 'toolbox' | null = null
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name === 'promptx-sidepanel') {
@@ -102,6 +113,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           optimizeRunning = false
         })
       sendResponse({ ok: true })
+      return false
+    }
+
+    case 'px-consume-pending-tab': {
+      const tab = pendingPanelTab
+      pendingPanelTab = null
+      sendResponse({ tab })
       return false
     }
 
@@ -319,6 +337,7 @@ async function loadAiSettings(): Promise<AiSettings & { optimizePreview: boolean
       optimizeTemplate: data?.settings?.optimizeTemplate || DEFAULT_SETTINGS.optimizeTemplate,
       optimizeThinking: data?.settings?.optimizeThinking ?? false,
       optimizePreview: data?.settings?.optimizePreview ?? false,
+      aiPrivacyScrub: data?.settings?.aiPrivacyScrub ?? DEFAULT_SETTINGS.aiPrivacyScrub ?? true,
     }
   } catch {
     return {
@@ -328,6 +347,7 @@ async function loadAiSettings(): Promise<AiSettings & { optimizePreview: boolean
       optimizeTemplate: DEFAULT_SETTINGS.optimizeTemplate,
       optimizeThinking: false,
       optimizePreview: false,
+      aiPrivacyScrub: DEFAULT_SETTINGS.aiPrivacyScrub ?? true,
     }
   }
 }

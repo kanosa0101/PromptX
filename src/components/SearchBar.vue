@@ -1,39 +1,95 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePromptStore } from '@/stores/promptStore'
+import { useClipboardStore } from '@/stores/clipboardStore'
 import { useSettingsStore } from '@/stores/settingsStore'
-import { useUiStore } from '@/stores/uiStore'
+import { useUiStore, type DesktopTab } from '@/stores/uiStore'
+import { invoke } from '@tauri-apps/api/core'
+import { isTauri } from '@/utils/isTauri'
 import AppIcon from '@shared/ui/components/AppIcon.vue'
 
 const { t } = useI18n()
 const promptStore = usePromptStore()
+const clipboardStore = useClipboardStore()
 const settingsStore = useSettingsStore()
 const uiStore = useUiStore()
 
-// 本地输入值（用于防抖，避免每次击键都更新 store）
-const localQuery = ref(promptStore.searchQuery)
+// 本地输入值（按当前标签页分别同步 promptStore 或 clipboardStore）
+const localQuery = ref(
+  uiStore.activeTab === 'clipboard' ? clipboardStore.searchQuery : promptStore.searchQuery,
+)
 
-// 防抖定时器
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
-// 本地输入 → 防抖后同步到 store
 function onInput() {
   if (debounceTimer) clearTimeout(debounceTimer)
   const delay = settingsStore.searchDebounce || 300
   debounceTimer = setTimeout(() => {
-    promptStore.setSearchQuery(localQuery.value)
+    if (uiStore.activeTab === 'clipboard') {
+      clipboardStore.searchQuery = localQuery.value
+    } else {
+      promptStore.setSearchQuery(localQuery.value)
+    }
   }, delay)
 }
 
-// 外部变化（如清空搜索）→ 同步回本地
+watch(
+  () => uiStore.activeTab,
+  (tab) => {
+    if (debounceTimer) clearTimeout(debounceTimer)
+    localQuery.value = tab === 'clipboard' ? clipboardStore.searchQuery : promptStore.searchQuery
+    setTimeout(() => inputRef.value?.focus(), 40)
+  },
+)
+
 watch(() => promptStore.searchQuery, (newVal) => {
-  if (newVal !== localQuery.value) {
+  if (uiStore.activeTab !== 'clipboard' && newVal !== localQuery.value) {
+    localQuery.value = newVal
+  }
+})
+
+watch(() => clipboardStore.searchQuery, (newVal) => {
+  if (uiStore.activeTab === 'clipboard' && newVal !== localQuery.value) {
     localQuery.value = newVal
   }
 })
 
 const inputRef = ref<HTMLInputElement>()
+const inputPlaceholder = computed(() =>
+  uiStore.activeTab === 'clipboard'
+    ? t('clipboardHistory.searchPlaceholder')
+    : t('search.placeholderDesktop'),
+)
+
+const switchTab = async (tab: DesktopTab) => {
+  if (tab === 'toolbox' && !uiStore.toolboxInitialText) {
+    let text = ''
+    if (isTauri()) {
+      text = await invoke<string>('get_wakeup_clipboard').catch(() => '')
+    }
+    uiStore.openToolbox(text)
+    return
+  }
+  uiStore.setActiveTab(tab)
+}
+
+const triggerOcr = async () => {
+  try {
+    const text = await clipboardStore.runClipboardOcr()
+    if (!text) {
+      uiStore.showAiError(t('clipboardHistory.ocrEmpty'))
+      return
+    }
+    uiStore.openToolbox(text)
+    uiStore.showAiNotice(t('clipboardHistory.ocrDone', { count: text.length }))
+    setTimeout(() => uiStore.clearAiNotice(), 2600)
+  } catch (err) {
+    uiStore.showAiError(
+      t('clipboardHistory.ocrFailed', { error: err instanceof Error ? err.message : String(err) }),
+    )
+  }
+}
 
 const showSettings = () => {
   uiStore.showSettingsPanel()
@@ -60,7 +116,7 @@ onMounted(() => {
     class="search-bar group bg-white dark:bg-background-dark border-b border-black/5 dark:border-white/5"
     role="search"
   >
-    <div class="flex items-center gap-2.5 px-4 py-2.5">
+    <div class="flex items-center gap-2.5 px-4 pt-2.5 pb-1.5">
       <!-- 搜索图标（可拖拽） -->
       <span
         data-tauri-drag-region
@@ -77,14 +133,42 @@ onMounted(() => {
         ref="inputRef"
         v-model="localQuery"
         type="text"
-        :placeholder="t('search.placeholderDesktop')"
-        :aria-label="t('search.placeholderDesktop')"
+        :placeholder="inputPlaceholder"
+        :aria-label="inputPlaceholder"
         class="flex-1 bg-transparent outline-none text-[15px] placeholder:text-muted/70 text-foreground dark:text-foreground-dark"
         @input="onInput"
       >
 
       <!-- 操作按钮 -->
       <div class="flex items-center gap-1 shrink-0">
+        <button
+          v-if="uiStore.activeTab === 'prompts'"
+          class="p-1.5 rounded-lg transition-colors flex items-center justify-center"
+          :class="uiStore.dualPane
+            ? 'bg-primary/15 text-primary'
+            : 'hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-foreground dark:hover:text-foreground-dark'"
+          :aria-label="t('preview.toggleDualPane')"
+          :title="t('preview.toggleDualPane')"
+          @click="uiStore.toggleDualPane()"
+        >
+          <AppIcon
+            name="columns"
+            :size="15"
+          />
+        </button>
+        <button
+          v-if="isTauri()"
+          class="p-1.5 rounded-lg hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-primary transition-colors flex items-center justify-center disabled:opacity-40"
+          :disabled="clipboardStore.ocrRunning"
+          :aria-label="t('clipboardHistory.ocrFromClipboard')"
+          :title="t('clipboardHistory.ocrFromClipboard')"
+          @click="triggerOcr"
+        >
+          <AppIcon
+            name="scan-text"
+            :size="15"
+          />
+        </button>
         <button
           class="p-1.5 rounded-lg hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-foreground dark:hover:text-foreground-dark transition-colors flex items-center justify-center"
           :aria-label="t('common.help')"
@@ -108,6 +192,53 @@ onMounted(() => {
           />
         </button>
       </div>
+    </div>
+
+    <!-- 工作区模式切换（提示词 / 轻量剪贴板 / 独立本地文本工具箱） -->
+    <div class="flex items-center gap-1 px-4 pb-2">
+      <button
+        class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors"
+        :class="uiStore.activeTab === 'prompts'
+          ? 'bg-primary/12 dark:bg-primary/20 text-primary'
+          : 'text-muted hover:text-foreground dark:hover:text-foreground-dark hover:bg-surface/70 dark:hover:bg-surface-dark/70'"
+        @click="switchTab('prompts')"
+      >
+        <AppIcon
+          name="sparkles"
+          :size="11"
+        />
+        <span>{{ t('tabs.prompts') }}</span>
+      </button>
+      <button
+        class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors"
+        :class="uiStore.activeTab === 'clipboard'
+          ? 'bg-primary/12 dark:bg-primary/20 text-primary'
+          : 'text-muted hover:text-foreground dark:hover:text-foreground-dark hover:bg-surface/70 dark:hover:bg-surface-dark/70'"
+        @click="switchTab('clipboard')"
+      >
+        <AppIcon
+          name="clipboard"
+          :size="11"
+        />
+        <span>{{ t('tabs.clipboard') }}</span>
+        <span
+          v-if="clipboardStore.entries.length > 0"
+          class="text-[10px] opacity-70"
+        >({{ clipboardStore.entries.length }})</span>
+      </button>
+      <button
+        class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors"
+        :class="uiStore.activeTab === 'toolbox'
+          ? 'bg-primary/12 dark:bg-primary/20 text-primary'
+          : 'text-muted hover:text-foreground dark:hover:text-foreground-dark hover:bg-surface/70 dark:hover:bg-surface-dark/70'"
+        @click="switchTab('toolbox')"
+      >
+        <AppIcon
+          name="scissors"
+          :size="11"
+        />
+        <span>{{ t('tabs.toolbox') }}</span>
+      </button>
     </div>
   </div>
 </template>

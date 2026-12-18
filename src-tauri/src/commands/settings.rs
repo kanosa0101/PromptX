@@ -125,7 +125,7 @@ pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings, String
         storage.load().map_err(|e| e.to_string())?.settings
     };
     tauri::async_runtime::spawn_blocking(move || {
-        crate::services::secret::attach_api_key(settings, &crate::services::secret::keychain())
+        crate::services::secret::attach_all_secrets(settings)
     })
     .await
     .map_err(|e| e.to_string())
@@ -136,10 +136,16 @@ fn merge_backend_managed_fields(mut incoming: Settings, existing: &Settings) -> 
     incoming.window_position = existing.window_position.clone();
     incoming.nm_enabled = existing.nm_enabled;
     incoming.extension_id = existing.extension_id.clone();
+    if incoming.webdav.last_sync_at.is_none() {
+        incoming.webdav.last_sync_at = existing.webdav.last_sync_at.clone();
+    }
+    if incoming.webdav.last_sync_status.is_none() {
+        incoming.webdav.last_sync_status = existing.webdav.last_sync_status.clone();
+    }
     incoming
 }
 
-/// 更新设置（API Key 剥离到系统钥匙串后持久化；钥匙串不可用时回退明文）
+/// 更新设置（敏感凭据剥离到系统钥匙串后持久化；钥匙串不可用时回退明文）
 #[tauri::command]
 pub async fn update_settings(
     settings: Settings,
@@ -150,8 +156,7 @@ pub async fn update_settings(
     let storage = state.storage.clone();
     let (old_settings, persisted, view) = tauri::async_runtime::spawn_blocking(move || {
         let _update_guard = SETTINGS_UPDATE_LOCK.lock();
-        let keychain = crate::services::secret::keychain();
-        let stashed = crate::services::secret::stash_api_key(settings, &keychain);
+        let stashed = crate::services::secret::stash_all_secrets(settings);
 
         // 写锁作用域：必须在 apply_shortcuts 之前释放（其内部要拿读锁）
         let (old_settings, persisted) = {
@@ -165,8 +170,8 @@ pub async fn update_settings(
             (old, next)
         };
 
-        // 返回给前端的是带真实 key 的视图（与 get_settings 一致）
-        let view = crate::services::secret::attach_api_key(persisted.clone(), &keychain);
+        // 返回给前端的是带真实凭据的视图（与 get_settings 一致）
+        let view = crate::services::secret::attach_all_secrets(persisted.clone());
         Ok::<_, String>((old_settings, persisted, view))
     })
     .await
@@ -187,10 +192,17 @@ pub async fn update_settings(
 
     let hotkeys_changed = old_settings.global_hotkey != persisted.global_hotkey
         || old_settings.optimize_hotkey != persisted.optimize_hotkey
-        || old_settings.clipboard_optimize_hotkey != persisted.clipboard_optimize_hotkey;
+        || old_settings.clipboard_optimize_hotkey != persisted.clipboard_optimize_hotkey
+        || old_settings.toolbox_hotkey != persisted.toolbox_hotkey
+        || old_settings.ocr_hotkey != persisted.ocr_hotkey
+        || old_settings.paste_queue_hotkey != persisted.paste_queue_hotkey;
     let any_hotkey_failed = crate::HOTKEY_STATUS.lock().iter().any(|(_, _, ok)| !*ok);
     if hotkeys_changed || any_hotkey_failed {
         crate::apply_shortcuts(&app);
+    }
+
+    if old_settings.capsule_enabled != persisted.capsule_enabled {
+        window::sync_capsule_visibility(&app);
     }
 
     Ok(view)

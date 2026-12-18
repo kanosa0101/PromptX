@@ -1,6 +1,6 @@
 //! 应用数据模型
 
-use crate::models::{Prompt, Settings, Space};
+use crate::models::{ClipboardEntry, Prompt, Settings, Space};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +19,8 @@ pub struct AppData {
     pub spaces: Vec<Space>,
     #[serde(default)]
     pub prompts: Vec<Prompt>,
+    #[serde(rename = "clipboardHistory", default)]
+    pub clipboard_history: Vec<ClipboardEntry>,
 }
 
 fn default_version() -> String {
@@ -83,6 +85,7 @@ impl Default for AppData {
                     created_at: now,
                     updated_at: now,
                     favorite: false,
+                    pinned: false,
                 },
                 Prompt {
                     id: "prompt_002".to_string(),
@@ -100,8 +103,10 @@ impl Default for AppData {
                     created_at: now,
                     updated_at: now,
                     favorite: false,
+                    pinned: false,
                 },
             ],
+            clipboard_history: Vec::new(),
         }
     }
 }

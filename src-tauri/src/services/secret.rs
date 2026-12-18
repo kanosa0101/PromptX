@@ -19,26 +19,39 @@ pub trait ApiKeyStore: Send + Sync {
 const SERVICE: &str = "PromptX";
 #[cfg(target_os = "windows")]
 const USER: &str = "ai_api_key";
+#[cfg(target_os = "windows")]
+const USER_WEBDAV_PASSWORD: &str = "webdav_password";
+#[cfg(target_os = "windows")]
+const USER_WEBDAV_PASSPHRASE: &str = "webdav_passphrase";
 
 /// 串行化 Windows 凭据管理器访问：keyring-rs 文档注明同条目多线程并发读写不保序
 #[cfg(target_os = "windows")]
 static KEYCHAIN_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
-/// Windows 凭据管理器实现
+/// Windows 凭据管理器实现（支持按 user 键区分 AI API Key / WebDAV 密码 / E2EE 口令）
 #[cfg(target_os = "windows")]
-pub struct OsKeychainStore;
+pub struct OsKeychainStore {
+    user: &'static str,
+}
+
+#[cfg(target_os = "windows")]
+impl OsKeychainStore {
+    pub const fn for_user(user: &'static str) -> Self {
+        Self { user }
+    }
+}
 
 #[cfg(target_os = "windows")]
 impl ApiKeyStore for OsKeychainStore {
     fn save(&self, key: &str) -> Result<(), String> {
         let _guard = KEYCHAIN_LOCK.lock();
-        let result = keyring::Entry::new(SERVICE, USER)
+        let result = keyring::Entry::new(SERVICE, self.user)
             .and_then(|e| e.set_password(key))
             .map_err(|e| e.to_string());
         if let Err(ref e) = result {
             crate::commands::ai::debug_log(&format!(
-                "凭据管理器写入失败，将回退 data.json 存储: {}",
-                e
+                "凭据管理器写入失败 ({})，将回退 data.json 存储: {}",
+                self.user, e
             ));
         }
         result
@@ -46,7 +59,7 @@ impl ApiKeyStore for OsKeychainStore {
 
     fn load(&self) -> Result<Option<String>, String> {
         let _guard = KEYCHAIN_LOCK.lock();
-        let entry = keyring::Entry::new(SERVICE, USER).map_err(|e| {
+        let entry = keyring::Entry::new(SERVICE, self.user).map_err(|e| {
             let msg = e.to_string();
             crate::commands::ai::debug_log(&format!("凭据管理器初始化失败: {}", msg));
             msg
@@ -64,7 +77,7 @@ impl ApiKeyStore for OsKeychainStore {
 
     fn delete(&self) -> Result<(), String> {
         let _guard = KEYCHAIN_LOCK.lock();
-        let entry = keyring::Entry::new(SERVICE, USER).map_err(|e| e.to_string())?;
+        let entry = keyring::Entry::new(SERVICE, self.user).map_err(|e| e.to_string())?;
         let result = match entry.delete_credential() {
             Ok(()) => Ok(()),
             Err(keyring::Error::NoEntry) => Ok(()),
@@ -82,6 +95,13 @@ impl ApiKeyStore for OsKeychainStore {
 pub struct OsKeychainStore;
 
 #[cfg(not(target_os = "windows"))]
+impl OsKeychainStore {
+    pub const fn for_user(_user: &'static str) -> Self {
+        Self
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
 impl ApiKeyStore for OsKeychainStore {
     fn save(&self, _key: &str) -> Result<(), String> {
         Err("当前平台未接入系统钥匙串".to_string())
@@ -96,9 +116,40 @@ impl ApiKeyStore for OsKeychainStore {
     }
 }
 
-/// 系统钥匙串实例
+/// 系统钥匙串实例（AI API Key）
 pub fn keychain() -> OsKeychainStore {
-    OsKeychainStore
+    #[cfg(target_os = "windows")]
+    {
+        OsKeychainStore::for_user(USER)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        OsKeychainStore
+    }
+}
+
+/// WebDAV 密码凭据实例
+pub fn webdav_password_store() -> OsKeychainStore {
+    #[cfg(target_os = "windows")]
+    {
+        OsKeychainStore::for_user(USER_WEBDAV_PASSWORD)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        OsKeychainStore
+    }
+}
+
+/// WebDAV E2EE 主口令凭据实例
+pub fn webdav_passphrase_store() -> OsKeychainStore {
+    #[cfg(target_os = "windows")]
+    {
+        OsKeychainStore::for_user(USER_WEBDAV_PASSPHRASE)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        OsKeychainStore
+    }
 }
 
 /// 将 key 存入钥匙串并回读校验，确认可被持久化读回后才返回 true。
@@ -161,6 +212,43 @@ pub fn migrate_plaintext_key(data: &mut crate::models::AppData, store: &dyn ApiK
         return true;
     }
     false
+}
+
+/// 剥离全部本地凭据（AI API Key + WebDAV 密码 + WebDAV E2EE 口令）到系统钥匙串
+pub fn stash_all_secrets(mut settings: crate::models::Settings) -> crate::models::Settings {
+    settings = stash_api_key(settings, &keychain());
+
+    let pw_store = webdav_password_store();
+    if settings.webdav.password.is_empty() {
+        let _ = pw_store.delete();
+    } else if persist_key_verified(&settings.webdav.password, &pw_store) {
+        settings.webdav.password = String::new();
+    }
+
+    let pp_store = webdav_passphrase_store();
+    if settings.webdav.sync_passphrase.is_empty() {
+        let _ = pp_store.delete();
+    } else if persist_key_verified(&settings.webdav.sync_passphrase, &pp_store) {
+        settings.webdav.sync_passphrase = String::new();
+    }
+
+    settings
+}
+
+/// 读取并回填全部本地凭据到内存 Settings 视图
+pub fn attach_all_secrets(mut settings: crate::models::Settings) -> crate::models::Settings {
+    settings = attach_api_key(settings, &keychain());
+    if let Ok(Some(pw)) = webdav_password_store().load() {
+        if !pw.is_empty() {
+            settings.webdav.password = pw;
+        }
+    }
+    if let Ok(Some(pp)) = webdav_passphrase_store().load() {
+        if !pp.is_empty() {
+            settings.webdav.sync_passphrase = pp;
+        }
+    }
+    settings
 }
 
 #[cfg(test)]

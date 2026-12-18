@@ -188,6 +188,23 @@ describe('输出链路', () => {
     })
     expect(ui.showVariableForm).toBe(false)
   })
+
+  it('plainOnly 与 copyOnly 输出分别调用纯文本粘贴与仅复制命令', async () => {
+    const { store } = getStore()
+    mockedInvoke.mockResolvedValue(undefined)
+
+    await store.outputPrompt({ ...PROMPT, content: '纯文本输出' }, {}, { plainOnly: true })
+    expect(mockedInvoke).toHaveBeenCalledWith('paste_and_restore', {
+      text: '纯文本输出',
+      plainOnly: true,
+    })
+
+    await store.outputPrompt({ ...PROMPT, content: '仅复制内容' }, {}, { copyOnly: true })
+    expect(mockedInvoke).toHaveBeenCalledWith('copy_text_only', {
+      text: '仅复制内容',
+      hideAfter: true,
+    })
+  })
 })
 
 describe('导入导出', () => {

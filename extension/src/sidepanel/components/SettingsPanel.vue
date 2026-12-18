@@ -180,6 +180,19 @@
         </label>
       </div>
 
+      <div
+        class="setting-item flex items-center justify-between py-1.5"
+        :title="t('aiPrivacy.scrubHint')"
+      >
+        <span class="setting-label text-sm text-foreground dark:text-foreground-dark">{{ t('aiPrivacy.scrubLabel') }}</span>
+        <input
+          v-model="aiPrivacyScrub"
+          type="checkbox"
+          class="w-4 h-4"
+          @change="saveSettings()"
+        >
+      </div>
+
       <div class="py-1.5">
         <div class="flex items-center justify-between">
           <span class="setting-label text-xs text-muted">{{ t('aiSettings.templateLabel') }}</span>
@@ -257,6 +270,91 @@
       <p class="text-xs text-muted mt-2 leading-relaxed">
         {{ t('nm.extHint') }}
       </p>
+    </div>
+
+    <!-- E2EE WebDAV 同步 -->
+    <div class="border-t border-black/5 dark:border-white/5 pt-4 mt-4 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <h4 class="flex items-center gap-1.5 text-sm font-medium text-foreground dark:text-foreground-dark">
+          <AppIcon
+            name="cloud"
+            :size="14"
+            class="text-primary"
+          />
+          <span>{{ t('webdav.sectionTitle') }}</span>
+        </h4>
+        <button
+          class="px-2.5 py-1 rounded text-xs bg-primary text-white hover:bg-primary-hover disabled:opacity-50 shrink-0"
+          :disabled="webdavSyncing"
+          @click="runWebdavSync"
+        >
+          {{ webdavSyncing ? t('webdav.syncing') : t('webdav.syncNow') }}
+        </button>
+      </div>
+      <p class="text-xs text-muted leading-relaxed">
+        {{ t('webdav.hint') }}
+      </p>
+      <div class="grid grid-cols-2 gap-1.5">
+        <input
+          v-model="webdavForm.url"
+          type="text"
+          :placeholder="t('webdav.urlPlaceholder')"
+          class="col-span-2 px-2 py-1 rounded border border-surface dark:border-surface-dark text-xs bg-transparent text-foreground dark:text-foreground-dark"
+          @blur="saveWebdav"
+        >
+        <input
+          v-model="webdavForm.username"
+          type="text"
+          :placeholder="t('webdav.usernameLabel')"
+          class="px-2 py-1 rounded border border-surface dark:border-surface-dark text-xs bg-transparent text-foreground dark:text-foreground-dark"
+          @blur="saveWebdav"
+        >
+        <div class="flex items-center px-2 py-1 rounded border border-surface dark:border-surface-dark gap-1">
+          <input
+            v-model="webdavForm.password"
+            :type="showWebdavPass ? 'text' : 'password'"
+            :placeholder="t('webdav.passwordLabel')"
+            class="min-w-0 flex-1 text-xs bg-transparent text-foreground dark:text-foreground-dark outline-none"
+            @blur="saveWebdav"
+          >
+          <button
+            type="button"
+            class="text-muted hover:text-foreground dark:hover:text-foreground-dark"
+            @click="showWebdavPass = !showWebdavPass"
+          >
+            <AppIcon
+              :name="showWebdavPass ? 'eye-off' : 'eye'"
+              :size="12"
+            />
+          </button>
+        </div>
+        <div class="col-span-2 flex items-center px-2 py-1 rounded border border-surface dark:border-surface-dark gap-1">
+          <input
+            v-model="webdavForm.syncPassphrase"
+            :type="showWebdavPhrase ? 'text' : 'password'"
+            :placeholder="t('webdav.passphraseLabel')"
+            class="min-w-0 flex-1 text-xs bg-transparent text-foreground dark:text-foreground-dark outline-none"
+            @blur="saveWebdav"
+          >
+          <button
+            type="button"
+            class="text-muted hover:text-foreground dark:hover:text-foreground-dark"
+            @click="showWebdavPhrase = !showWebdavPhrase"
+          >
+            <AppIcon
+              :name="showWebdavPhrase ? 'eye-off' : 'eye'"
+              :size="12"
+            />
+          </button>
+        </div>
+      </div>
+      <div class="flex items-center justify-between gap-2 text-[11px] text-muted">
+        <span>{{ webdavForm.lastSyncAt ? t('webdav.lastSynced', { time: webdavForm.lastSyncAt.slice(0, 16).replace('T', ' ') }) : t('webdav.neverSynced') }}</span>
+        <span
+          v-if="webdavMessage"
+          class="text-primary truncate max-w-[55%]"
+        >{{ webdavMessage }}</span>
+      </div>
     </div>
 
     <!-- 使用统计 -->
@@ -388,7 +486,8 @@ import { setLocale } from '../i18n'
 import { isNmConnected, nmConnect, nmDisconnect, onNmStatusChanged } from '@/lib/nm'
 import { mergeLocalOnlyIntoDesktop } from '@/lib/storage'
 import { testAiConnection, describeAiError } from '@/lib/ai'
-import { DEFAULT_SETTINGS, DEFAULT_OPTIMIZE_TEMPLATE } from '@/types'
+import { DEFAULT_SETTINGS, DEFAULT_OPTIMIZE_TEMPLATE, DEFAULT_WEBDAV_SETTINGS, type WebDavSettings } from '@/types'
+import { syncWithWebDav } from '@shared/cryptoSync'
 import AppIcon from '@shared/ui/components/AppIcon.vue'
 import brandMarkImg from '@shared/ui/assets/brand-mark.png'
 
@@ -482,9 +581,17 @@ const aiModel = ref(DEFAULT_SETTINGS.aiModel)
 const optimizeTemplate = ref(DEFAULT_SETTINGS.optimizeTemplate)
 const optimizeThinking = ref(false)
 const optimizePreview = ref(false)
+const aiPrivacyScrub = ref(true)
 const isTestingAi = ref(false)
 const showApiKey = ref(false)
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+// E2EE WebDAV 同步配置
+const webdavForm = ref<WebDavSettings>({ ...DEFAULT_WEBDAV_SETTINGS })
+const showWebdavPass = ref(false)
+const showWebdavPhrase = ref(false)
+const webdavSyncing = ref(false)
+const webdavMessage = ref<string | null>(null)
 
 const clearAutoSaveTimer = () => {
   if (autoSaveTimer) {
@@ -519,6 +626,11 @@ onMounted(async () => {
   optimizeTemplate.value = data.settings?.optimizeTemplate ?? ''
   optimizeThinking.value = data.settings?.optimizeThinking ?? false
   optimizePreview.value = data.settings?.optimizePreview ?? false
+  aiPrivacyScrub.value = data.settings?.aiPrivacyScrub ?? true
+  webdavForm.value = {
+    ...DEFAULT_WEBDAV_SETTINGS,
+    ...(data.settings?.webdav || {}),
+  }
 })
 
 const saveTheme = () => {
@@ -554,9 +666,44 @@ const saveSettings = async (trimInputs = false) => {
       aiModel: model,
       optimizeTemplate: optimizeTemplate.value,
       optimizeThinking: optimizeThinking.value,
-      optimizePreview: optimizePreview.value
+      optimizePreview: optimizePreview.value,
+      aiPrivacyScrub: aiPrivacyScrub.value,
+      webdav: { ...webdavForm.value },
     }
   })
+}
+
+const saveWebdav = async () => {
+  await saveSettings(false)
+}
+
+const runWebdavSync = async () => {
+  if (!webdavForm.value.url.trim() || !webdavForm.value.syncPassphrase.trim()) {
+    webdavMessage.value = t('webdav.missingPassphrase')
+    return
+  }
+  webdavSyncing.value = true
+  webdavMessage.value = null
+  try {
+    await saveWebdav()
+    const { merged } = await syncWithWebDav(webdavForm.value, {
+      version: 1,
+      syncedAt: new Date().toISOString(),
+      spaces: promptStore.spaces,
+      prompts: promptStore.prompts,
+      clipboardHistory: promptStore.clipboardHistory,
+    })
+    webdavForm.value.lastSyncAt = merged.syncedAt
+    await promptStore.applyWebDavMerged(merged)
+    await saveWebdav()
+    webdavMessage.value = t('webdav.syncSuccess', { prompts: merged.prompts.length })
+  } catch (err) {
+    webdavMessage.value = t('webdav.syncFailed', {
+      error: err instanceof Error ? err.message : String(err),
+    })
+  } finally {
+    webdavSyncing.value = false
+  }
 }
 
 const scheduleSaveSettings = () => {

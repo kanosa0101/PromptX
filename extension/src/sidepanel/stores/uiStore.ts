@@ -5,8 +5,13 @@
 import { defineStore } from 'pinia'
 import type { Prompt, Variable } from '@/types'
 
+export type ExtensionWorkspaceTab = 'prompts' | 'clipboard' | 'toolbox'
+
 export const useUiStore = defineStore('ui', {
   state: () => ({
+    activeTab: 'prompts' as ExtensionWorkspaceTab,
+    showPreviewPane: false,
+    toolboxInitialText: '',
     showVariableForm: false,
     currentPrompt: null as Prompt | null,
     currentVariables: [] as Variable[],
@@ -180,6 +185,21 @@ export const useUiStore = defineStore('ui', {
 
     closeOptimizePreview() {
       this.optimizePreviewData = null
+    },
+
+    setActiveTab(tab: ExtensionWorkspaceTab) {
+      this.activeTab = tab
+    },
+
+    togglePreviewPane(force?: boolean) {
+      this.showPreviewPane = typeof force === 'boolean' ? force : !this.showPreviewPane
+    },
+
+    openToolbox(initialText = '') {
+      if (initialText) {
+        this.toolboxInitialText = initialText
+      }
+      this.activeTab = 'toolbox'
     }
   }
 })

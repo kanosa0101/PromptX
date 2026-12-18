@@ -3,18 +3,20 @@
  */
 
 import { defineStore } from 'pinia'
-import { loadAppData, mutateAppData } from '@/lib/storage'
+import { loadAppData, mutateAppData, saveAppData } from '@/lib/storage'
 import { getSelectionFromActiveTab, insertTextToActiveTab } from '@/lib/messaging'
 import { parseVariables, replaceVariables, getCustomVariables, getSystemVariableValue } from '@/utils/variable'
 import { useSearch } from '@/sidepanel/composables/useSearch'
 import { DEFAULT_SETTINGS } from '@/types'
 import { useUiStore } from './uiStore'
-import type { Prompt, Space, SearchResult } from '@/types'
+import type { ClipboardEntry, Prompt, Space, SearchResult } from '@/types'
+import type { SyncedVaultPayload } from '@shared/cryptoSync'
 
 export const usePromptStore = defineStore('prompt', {
   state: () => ({
     spaces: [] as Space[],
     prompts: [] as Prompt[],
+    clipboardHistory: [] as ClipboardEntry[],
     currentSpaceId: 'space_default',
     searchQuery: '',
     selectedIndex: 0,
@@ -33,13 +35,16 @@ export const usePromptStore = defineStore('prompt', {
       return [...this.prompts].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     },
 
-    // 使用 useSearch composable 进行搜索（支持拼音匹配；搜索时按相关度排序）
-    // 与桌面端一致：结果始终按设置里的 maxResults 截断；收藏项置顶（组内保持原有顺序）
+    // 使用 useSearch composable 进行五维检索（支持拼音、前缀 tag:/space:/fav:/pin:/has:var、/regex/）
+    // 与桌面端一致：结果始终按设置里的 maxResults 截断；置顶 > 收藏 > 普通
     filteredPrompts(): SearchResult[] {
-      const results = useSearch(this.sortedByCreated, this.searchQuery, this.currentSpaceId)
-      const favorites = results.filter((p) => p.favorite)
-      const others = results.filter((p) => !p.favorite)
-      return [...favorites, ...others].slice(0, this.maxResults)
+      const results = useSearch(this.sortedByCreated, this.searchQuery, this.currentSpaceId, {
+        spaces: this.spaces,
+      })
+      const pinned = results.filter((p) => p.pinned)
+      const favorites = results.filter((p) => !p.pinned && p.favorite)
+      const others = results.filter((p) => !p.pinned && !p.favorite)
+      return [...pinned, ...favorites, ...others].slice(0, this.maxResults)
     },
 
     selectedPrompt(): SearchResult | null {
@@ -58,6 +63,7 @@ export const usePromptStore = defineStore('prompt', {
         // 空间按 order 字段排序（与拖拽排序持久化的顺序一致）
         this.spaces = [...data.spaces].sort((a, b) => a.order - b.order)
         this.prompts = data.prompts
+        this.clipboardHistory = data.clipboardHistory || []
         this.maxResults = data.settings?.maxResults ?? DEFAULT_SETTINGS.maxResults
         this.pageSelection = await getSelectionFromActiveTab()
       } catch {
@@ -81,14 +87,17 @@ export const usePromptStore = defineStore('prompt', {
       this.maxResults = data.settings?.maxResults ?? DEFAULT_SETTINGS.maxResults
       // 与 store 内已排序的 spaces 对齐后再比较，避免存储数组顺序不同导致每次都替换
       const sortedSpaces = [...data.spaces].sort((a, b) => a.order - b.order)
+      const nextClipboard = data.clipboardHistory || []
       if (
         JSON.stringify(data.prompts) === JSON.stringify(this.prompts) &&
-        JSON.stringify(sortedSpaces) === JSON.stringify(this.spaces)
+        JSON.stringify(sortedSpaces) === JSON.stringify(this.spaces) &&
+        JSON.stringify(nextClipboard) === JSON.stringify(this.clipboardHistory)
       ) {
         return
       }
       this.spaces = sortedSpaces
       this.prompts = data.prompts
+      this.clipboardHistory = nextClipboard
     },
 
     /**
@@ -139,10 +148,21 @@ export const usePromptStore = defineStore('prompt', {
       this.setCurrentSpace(this.spaces[prevIndex].id)
     },
 
+    async togglePinPrompt(prompt: Prompt) {
+      await this.updatePrompt(prompt.id, { pinned: !prompt.pinned })
+    },
+
     /**
      * 选择提示词并输出
      */
-    async selectAndOutput(prompt: Prompt) {
+    async selectAndOutput(
+      prompt: Prompt,
+      options?: { copyOnly?: boolean; resolvedOverride?: string },
+    ) {
+      if (options?.resolvedOverride !== undefined) {
+        await this.outputPrompt(prompt, {}, options)
+        return
+      }
       const variables = parseVariables(prompt.content)
       const customVars = getCustomVariables(variables)
 
@@ -152,35 +172,49 @@ export const usePromptStore = defineStore('prompt', {
         uiStore.openVariableForm(prompt, customVars)
       } else {
         // 直接输出
-        await this.outputPrompt(prompt)
+        await this.outputPrompt(prompt, {}, options)
       }
     },
 
     /**
      * 输出提示词
      */
-    async outputPrompt(prompt: Prompt, customValues: Record<string, string> = {}) {
-      // 系统变量值
-      const systemValues: Record<string, string> = {
-        clipboard: this.pageSelection,
-        date: getSystemVariableValue('date'),
-        time: getSystemVariableValue('time'),
-        timestamp: getSystemVariableValue('timestamp')
+    async outputPrompt(
+      prompt: Prompt,
+      customValues: Record<string, string> = {},
+      options?: { copyOnly?: boolean; resolvedOverride?: string },
+    ) {
+      let outputText = options?.resolvedOverride
+      if (outputText === undefined) {
+        // 系统变量值
+        const systemValues: Record<string, string> = {
+          clipboard: this.pageSelection,
+          date: getSystemVariableValue('date'),
+          time: getSystemVariableValue('time'),
+          timestamp: getSystemVariableValue('timestamp')
+        }
+
+        // 合并变量值
+        const values = { ...systemValues, ...customValues }
+        outputText = replaceVariables(prompt.content, values)
       }
 
-      // 合并变量值
-      const values = { ...systemValues, ...customValues }
-      const outputText = replaceVariables(prompt.content, values)
-
-      // 尝试直接插入到页面（不经过剪贴板）
-      const inserted = await insertTextToActiveTab(outputText)
-
-      if (inserted) {
-        this.lastOutputMethod = 'success'
-      } else {
-        // 插入失败，写入剪贴板供用户手动粘贴（保留在剪贴板，不做恢复）
+      if (options?.copyOnly) {
         await navigator.clipboard.writeText(outputText)
         this.lastOutputMethod = 'clipboard'
+        await this.recordClipboardSnippet(outputText, 'PromptX')
+      } else {
+        // 尝试直接插入到页面（不经过剪贴板）
+        const inserted = await insertTextToActiveTab(outputText)
+
+        if (inserted) {
+          this.lastOutputMethod = 'success'
+        } else {
+          // 插入失败，写入剪贴板供用户手动粘贴（保留在剪贴板，不做恢复）
+          await navigator.clipboard.writeText(outputText)
+          this.lastOutputMethod = 'clipboard'
+          await this.recordClipboardSnippet(outputText, 'PromptX')
+        }
       }
 
       // 更新使用计数：filteredPrompts 给出的是拷贝，须回写 store 内的原始对象
@@ -220,7 +254,17 @@ export const usePromptStore = defineStore('prompt', {
     /**
      * 更新提示词
      */
-    async updatePrompt(id: string, data: Partial<{ title: string; content: string; tags: string[]; spaceId: string; favorite: boolean }>) {
+    async updatePrompt(
+      id: string,
+      data: Partial<{
+        title: string
+        content: string
+        tags: string[]
+        spaceId: string
+        favorite: boolean
+        pinned: boolean
+      }>,
+    ) {
       const index = this.prompts.findIndex((p) => p.id === id)
       if (index !== -1) {
         const updated: Prompt = {
@@ -309,6 +353,73 @@ export const usePromptStore = defineStore('prompt', {
       })
       this.spaces = next
       await this.saveData()
+    },
+
+    async saveClipboardHistory() {
+      await mutateAppData((data) => {
+        data.clipboardHistory = this.clipboardHistory
+      })
+    },
+
+    async recordClipboardSnippet(text: string, sourceApp = 'Extension') {
+      const cleaned = text.trim()
+      if (!cleaned) return
+      const now = new Date().toISOString()
+      const existing = this.clipboardHistory.find((e) => e.text === text)
+      if (existing) {
+        existing.updatedAt = now
+        existing.createdAt = now
+        existing.sourceApp = sourceApp || existing.sourceApp
+        existing.usageCount = (existing.usageCount || 0) + 1
+      } else {
+        this.clipboardHistory.unshift({
+          id: `clip_${crypto.randomUUID().slice(0, 8)}`,
+          text,
+          sourceApp,
+          pinned: false,
+          usageCount: 1,
+          createdAt: now,
+          updatedAt: now,
+        })
+      }
+      // 置顶保留，非置顶上限 200 条
+      const pinned = this.clipboardHistory.filter((e) => e.pinned)
+      const normal = this.clipboardHistory.filter((e) => !e.pinned).slice(0, 200)
+      this.clipboardHistory = [...pinned, ...normal]
+      await this.saveClipboardHistory()
+    },
+
+    async togglePinClipboardEntry(id: string) {
+      const target = this.clipboardHistory.find((e) => e.id === id)
+      if (!target) return
+      target.pinned = !target.pinned
+      target.updatedAt = new Date().toISOString()
+      await this.saveClipboardHistory()
+    },
+
+    async deleteClipboardEntry(id: string) {
+      this.clipboardHistory = this.clipboardHistory.filter((e) => e.id !== id)
+      await this.saveClipboardHistory()
+    },
+
+    async clearUnpinnedClipboardEntries() {
+      this.clipboardHistory = this.clipboardHistory.filter((e) => e.pinned)
+      await this.saveClipboardHistory()
+    },
+
+    async applyWebDavMerged(merged: SyncedVaultPayload) {
+      const data = await loadAppData()
+      this.spaces = [...merged.spaces].sort((a, b) => a.order - b.order)
+      this.prompts = merged.prompts
+      if (Array.isArray(merged.clipboardHistory)) {
+        this.clipboardHistory = merged.clipboardHistory
+      }
+      await saveAppData({
+        ...data,
+        spaces: this.spaces,
+        prompts: this.prompts,
+        clipboardHistory: this.clipboardHistory,
+      })
     },
 
     /**

@@ -1,6 +1,6 @@
 {
   "name": "promptx",
-  "version": "2.0.9",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,6 +16,8 @@
   },
   "dependencies": {
     "@iconify/vue": "^4.1.1",
+    "@noble/ciphers": "^2.5.0",
+    "@noble/hashes": "^2.5.1",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.0",

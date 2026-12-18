@@ -1,6 +1,6 @@
 [package]
 name = "promptx"
-version = "2.0.9"
+version = "2.1.0"
 description = "A lightweight AI prompt clipboard tool"
 authors = ["PromptX Team"]
 edition = "2021"
@@ -28,9 +28,28 @@ enigo = "0.3"
 tokio = { version = "1", features = ["time"] }
 # 跨进程文件锁：Native Messaging host 与主进程串行化 data.json 读改写
 fs4 = "0.12"
+# 端到端加密（Argon2id + XChaCha20-Poly1305）及 WebDAV 客户端
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+base64 = "0.22"
+getrandom = "0.2"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.58", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }
+windows = { version = "0.58", features = [
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Threading",
+    "Win32_System_DataExchange",
+    "Win32_Graphics_Gdi",
+    "Foundation",
+    "Foundation_Collections",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Security_Cryptography",
+    "Storage_Streams",
+] }
 # API Key 安全存储：Windows 凭据管理器（keyring v3 无默认后端，不开启 windows-native 会退化为纯内存 mock，重启即丢失）
 keyring = { version = "3", features = ["windows-native"] }
 # Native Messaging 主机注册表写入（HKCU）

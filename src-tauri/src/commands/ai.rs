@@ -6,8 +6,10 @@
 //! → invoke 写回剪贴板并模拟 Ctrl+V 贴回原位 → 恢复原剪贴板
 //! → 结果存入「AI 优化」历史空间。
 
-use crate::commands::clipboard::{simulate_copy, simulate_paste};
+use crate::commands::clipboard::{simulate_copy, simulate_paste_with_mode};
 use crate::models::{Prompt, Space, AI_HISTORY_SPACE_ID};
+use crate::services::clipboard_monitor::suppress_capture_for;
+use crate::services::paste_rules::{foreground_process_name, resolve_paste_behavior};
 use crate::AppState;
 use chrono::Utc;
 use parking_lot::Mutex;
@@ -239,6 +241,7 @@ async fn capture_inner(
 
     // 3. 先写入哨兵内容清空剪贴板：之后能读到非哨兵内容，当且仅当
     //    Ctrl+C 真的复制了新东西。
+    suppress_capture_for(1_500);
     app.clipboard()
         .write_text(SENTINEL)
         .map_err(|e| CaptureError::Fatal(format!("无法写入剪贴板: {}", e)))?;
@@ -299,12 +302,25 @@ async fn capture_inner(
 
 /// 前端 AI 优化成功后调用：贴回原位置并保存历史
 #[tauri::command]
-pub async fn optimize_apply_result(app: tauri::AppHandle, text: String) -> Result<(), String> {
+pub async fn optimize_apply_result(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    text: String,
+) -> Result<(), String> {
     debug_log(&format!("前端回调贴回: {} 字符", text.chars().count()));
+    suppress_capture_for(1_500);
 
     app.clipboard()
         .write_text(&text)
         .map_err(|e| e.to_string())?;
+
+    let rules = {
+        let storage = state.storage.read();
+        storage
+            .load_arc()
+            .map(|d| d.settings.app_paste_rules.clone())
+            .unwrap_or_default()
+    };
 
     let session = OPTIMIZE_SESSION.lock().take();
     let (selected_text, foreground) = match &session {
@@ -336,11 +352,13 @@ pub async fn optimize_apply_result(app: tauri::AppHandle, text: String) -> Resul
         crate::utils::focus::window_title(crate::utils::focus::foreground_window().unwrap_or(0))
     ));
     tokio::time::sleep(Duration::from_millis(PASTE_DELAY_MS)).await;
-    simulate_paste().map_err(|e| {
-        debug_log(&format!("模拟 Ctrl+V 失败: {}", e));
+    let target_process = foreground_process_name();
+    let behavior = resolve_paste_behavior(target_process.as_deref(), &rules);
+    simulate_paste_with_mode(behavior.use_ctrl_shift_v).map_err(|e| {
+        debug_log(&format!("模拟粘贴失败: {}", e));
         format!("模拟按键失败: {}", e)
     })?;
-    debug_log("已模拟 Ctrl+V，优化结果已保留在剪贴板中");
+    debug_log("已模拟粘贴，优化结果已保留在剪贴板中");
 
     // 保存历史（失败不影响主流程）
     save_ai_history(&app, &selected_text, &text);
@@ -435,6 +453,7 @@ pub async fn clipboard_optimize_apply_result(
         "剪贴板优化回调: 写回 {} 字符",
         text.chars().count()
     ));
+    suppress_capture_for(1_200);
     app.clipboard()
         .write_text(&text)
         .map_err(|e| e.to_string())?;
@@ -462,6 +481,7 @@ pub fn clipboard_optimize_cancel() -> Result<(), String> {
 #[tauri::command]
 pub fn optimize_cancel(app: tauri::AppHandle) -> Result<(), String> {
     debug_log("前端回调取消: 恢复原剪贴板");
+    suppress_capture_for(900);
     if let Some(session) = OPTIMIZE_SESSION.lock().take() {
         if let Some(orig) = session.original_clipboard {
             let _ = app.clipboard().write_text(&orig);
@@ -542,6 +562,7 @@ fn save_ai_history(app: &tauri::AppHandle, original: &str, optimized: &str) {
             created_at: now,
             updated_at: now,
             favorite: false,
+            pinned: false,
         });
 
         // 条数超限时清理最旧条目
@@ -587,6 +608,7 @@ mod tests {
                 created_at: base - chrono::Duration::seconds(1000 - i as i64),
                 updated_at: base,
                 favorite: false,
+                pinned: false,
             })
             .collect();
         // 其他空间的条目不受影响
@@ -602,6 +624,7 @@ mod tests {
             created_at: base - chrono::Duration::seconds(2000),
             updated_at: base,
             favorite: false,
+            pinned: false,
         });
 
         trim_ai_history(&mut prompts);

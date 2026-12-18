@@ -28,6 +28,7 @@ const onItemClick = (index: number) => {
       v-for="(prompt, index) in filteredPrompts"
       :key="prompt.id"
       :prompt="prompt"
+      :index="index"
       :selected="index === selectedIndex"
       @click="onItemClick(index)"
     />

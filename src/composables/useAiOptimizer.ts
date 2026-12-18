@@ -63,6 +63,7 @@ export function useAiOptimizer() {
     aiModel: settingsStore.aiModel,
     optimizeTemplate: settingsStore.optimizeTemplate,
     optimizeThinking: settingsStore.optimizeThinking,
+    aiPrivacyScrub: settingsStore.aiPrivacyScrub,
   })
 
   const runOptimize = async (text: string) => {
@@ -88,12 +89,20 @@ export function useAiOptimizer() {
         optimizedText: '',
         mode: 'selection',
       })
-      const optimized = await optimizeText(aiSettings(), text, optimizeController.signal, (_delta, full) => {
-        uiStore.aiStreamText = full
-        if (previewMode) {
-          uiStore.updateOptimizePreview(full)
-        }
-      })
+      const optimized = await optimizeText(
+        aiSettings(),
+        text,
+        optimizeController.signal,
+        (_delta, full) => {
+          uiStore.aiStreamText = full
+          if (previewMode) {
+            uiStore.updateOptimizePreview(full)
+          }
+        },
+        (scrubbedCount) => {
+          log(`AI 请求前已脱敏 ${scrubbedCount} 处敏感凭据`)
+        },
+      )
       uiStore.setLastOptimization({
         originalText: text,
         optimizedText: optimized,
@@ -158,12 +167,20 @@ export function useAiOptimizer() {
         optimizedText: '',
         mode: 'clipboard',
       })
-      const optimized = await optimizeText(aiSettings(), text, clipboardOptimizeController.signal, (_delta, full) => {
-        uiStore.aiStreamText = full
-        if (previewMode) {
-          uiStore.updateOptimizePreview(full)
-        }
-      })
+      const optimized = await optimizeText(
+        aiSettings(),
+        text,
+        clipboardOptimizeController.signal,
+        (_delta, full) => {
+          uiStore.aiStreamText = full
+          if (previewMode) {
+            uiStore.updateOptimizePreview(full)
+          }
+        },
+        (scrubbedCount) => {
+          log(`剪贴板 AI 优化前已脱敏 ${scrubbedCount} 处敏感凭据`)
+        },
+      )
       uiStore.setLastOptimization({
         originalText: text,
         optimizedText: optimized,

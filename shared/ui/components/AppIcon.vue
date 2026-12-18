@@ -36,6 +36,17 @@ export type AppIconName =
   | 'rocket'
   | 'download'
   | 'upload'
+  | 'columns'
+  | 'pin'
+  | 'shield'
+  | 'cloud'
+  | 'scan-text'
+  | 'layers'
+  | 'copy'
+  | 'list-checks'
+  | 'scissors'
+  | 'sliders'
+  | 'arrow-right'
 
 withDefaults(
   defineProps<{
@@ -274,6 +285,93 @@ withDefaults(
       <path d="M12 16V4" />
       <path d="m7 9 5-5 5 5" />
       <path d="M5 20h14" />
+    </template>
+    <template v-else-if="name === 'columns'">
+      <rect
+        x="3"
+        y="4"
+        width="18"
+        height="16"
+        rx="2"
+      />
+      <path d="M12 4v16" />
+    </template>
+    <template v-else-if="name === 'pin'">
+      <path d="M12 17v5" />
+      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z" />
+    </template>
+    <template v-else-if="name === 'shield'">
+      <path d="M12 2.5 4.5 5.8v5.5c0 4.9 3.2 9.4 7.5 10.7 4.3-1.3 7.5-5.8 7.5-10.7V5.8L12 2.5Z" />
+      <path d="m9 12 2 2 4-4" />
+    </template>
+    <template v-else-if="name === 'cloud'">
+      <path d="M17.5 19H7a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18.2 8.7 4.5 4.5 0 0 1 17.5 19Z" />
+    </template>
+    <template v-else-if="name === 'scan-text'">
+      <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+      <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+      <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+      <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+      <path d="M7 8h10" />
+      <path d="M7 12h10" />
+      <path d="M7 16h6" />
+    </template>
+    <template v-else-if="name === 'layers'">
+      <path d="m12 3 9 4.5-9 4.5-9-4.5Z" />
+      <path d="m3 12 9 4.5 9-4.5" />
+      <path d="m3 16.5 9 4.5 9-4.5" />
+    </template>
+    <template v-else-if="name === 'copy'">
+      <rect
+        x="9"
+        y="9"
+        width="12"
+        height="12"
+        rx="2"
+      />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </template>
+    <template v-else-if="name === 'list-checks'">
+      <path d="m3 6 2 2 4-4" />
+      <path d="M11 6h10" />
+      <path d="m3 13 2 2 4-4" />
+      <path d="M11 13h10" />
+      <path d="M11 19h10" />
+      <circle
+        cx="5"
+        cy="19"
+        r="1.5"
+      />
+    </template>
+    <template v-else-if="name === 'scissors'">
+      <circle
+        cx="6"
+        cy="6"
+        r="2.5"
+      />
+      <circle
+        cx="6"
+        cy="18"
+        r="2.5"
+      />
+      <path d="M8.1 8.1 19 19" />
+      <path d="m8.1 15.9 3.4-3.4" />
+      <path d="m14.8 9.2 4.2-4.2" />
+    </template>
+    <template v-else-if="name === 'sliders'">
+      <path d="M4 21v-7" />
+      <path d="M4 10V3" />
+      <path d="M12 21v-9" />
+      <path d="M12 8V3" />
+      <path d="M20 21v-5" />
+      <path d="M20 12V3" />
+      <path d="M2 14h4" />
+      <path d="M10 8h4" />
+      <path d="M18 16h4" />
+    </template>
+    <template v-else-if="name === 'arrow-right'">
+      <path d="M5 12h14" />
+      <path d="m13 6 6 6-6 6" />
     </template>
   </svg>
 </template>

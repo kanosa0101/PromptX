@@ -121,6 +121,7 @@ fn main() {
                             // 先隐藏（用户无感延迟），再在后台线程保存位置：
                             // 保存含双 fsync，在事件循环线程执行会阻塞整个 UI
                             window_clone.hide().unwrap_or_default();
+                            window::on_main_hidden(&app_for_events);
                             let app_bg = app_for_events.clone();
                             std::thread::spawn(move || {
                                 window::save_position(&app_bg);
@@ -129,6 +130,14 @@ fn main() {
                     }
                 });
             }
+
+            // 若启用了悬浮胶囊且启动处于后台隐藏状态，展现贴边胶囊入口
+            if std::env::args().any(|a| a == "--hidden") {
+                window::sync_capsule_visibility(&app_handle);
+            }
+
+            // 启动后台轻量纯文本剪贴板监听器
+            crate::services::clipboard_monitor::start_clipboard_monitor(app_handle.clone());
 
             // 启动时应用保存的设置
             let state = app_handle.state::<AppState>();
@@ -163,7 +172,15 @@ fn main() {
             // 剪贴板
             commands::clipboard::get_wakeup_clipboard,
             commands::clipboard::paste_and_restore,
+            commands::clipboard::copy_text_only,
             commands::clipboard::restore_clipboard,
+            commands::clipboard::get_clipboard_history,
+            commands::clipboard::toggle_clipboard_pin,
+            commands::clipboard::delete_clipboard_entry,
+            commands::clipboard::clear_unpinned_clipboard,
+            commands::clipboard::set_clipboard_monitor_paused,
+            commands::clipboard::get_clipboard_monitor_paused,
+            commands::clipboard::ocr_clipboard_image_cmd,
             // AI 优化
             commands::ai::optimize_apply_result,
             commands::ai::optimize_cancel,
@@ -177,10 +194,17 @@ fn main() {
             commands::settings::update_settings,
             commands::settings::register_hotkey,
             commands::settings::get_hotkey_status,
-            // 窗口
+            // 窗口 / 双栏 / 胶囊 / 贴纸
             commands::window::hide_window,
             commands::window::show_window,
             commands::window::open_devtools,
+            commands::window::set_main_window_mode,
+            commands::window::expand_from_capsule,
+            commands::window::open_sticker_window,
+            commands::window::get_sticker_payload,
+            commands::window::close_sticker_window,
+            // WebDAV E2EE 同步
+            commands::sync::sync_webdav,
             // 浏览器扩展同步（Native Messaging）
             commands::nm::get_nm_status,
             commands::nm::set_nm_sync,
@@ -194,7 +218,14 @@ fn main() {
 pub fn apply_shortcuts(app: &tauri::AppHandle) {
     use commands::settings::parse_hotkey;
 
-    let (global_hotkey, optimize_hotkey, clipboard_hotkey) = {
+    let (
+        global_hotkey,
+        optimize_hotkey,
+        clipboard_hotkey,
+        toolbox_hotkey,
+        ocr_hotkey,
+        paste_queue_hotkey,
+    ) = {
         let state = app.state::<AppState>();
         let storage = state.storage.read();
         match storage.load() {
@@ -202,11 +233,17 @@ pub fn apply_shortcuts(app: &tauri::AppHandle) {
                 data.settings.global_hotkey.clone(),
                 data.settings.optimize_hotkey.clone(),
                 data.settings.clipboard_optimize_hotkey.clone(),
+                data.settings.toolbox_hotkey.clone(),
+                data.settings.ocr_hotkey.clone(),
+                data.settings.paste_queue_hotkey.clone(),
             ),
             Err(_) => (
                 "Alt+Space".to_string(),
                 "Ctrl+Alt+O".to_string(),
                 "Ctrl+Shift+B".to_string(),
+                "Ctrl+Shift+X".to_string(),
+                "Ctrl+Shift+Q".to_string(),
+                "Ctrl+Shift+G".to_string(),
             ),
         }
     };
@@ -278,6 +315,74 @@ pub fn apply_shortcuts(app: &tauri::AppHandle) {
         status.push(("剪贴板优化".to_string(), clipboard_hotkey.clone(), ok));
     }
 
+    // 独立本地文本工具箱快捷键（非 AI 功能：去除 PDF 换行、格式化 JSON 等确定性工具）
+    if let Ok(shortcut) = parse_hotkey(&toolbox_hotkey) {
+        let result = app
+            .global_shortcut()
+            .on_shortcut(shortcut, |app, _shortcut, event| {
+                if event.state == ShortcutState::Pressed {
+                    capture_selection_on_wakeup(app);
+                    let _ = window::show_main_window_internal(app);
+                    if let Some(win) = app.get_webview_window("main") {
+                        use tauri::Emitter;
+                        let _ = win.emit("promptx-open-toolbox", serde_json::json!({}));
+                    }
+                }
+            });
+        let ok = result.is_ok();
+        status.push(("文本工具箱".to_string(), toolbox_hotkey.clone(), ok));
+    }
+
+    // 剪贴板图片 WinRT OCR 快捷键
+    if let Ok(shortcut) = parse_hotkey(&ocr_hotkey) {
+        let result = app
+            .global_shortcut()
+            .on_shortcut(shortcut, |app, _shortcut, event| {
+                if event.state == ShortcutState::Pressed {
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        use tauri::Emitter;
+                        let res = crate::services::ocr::ocr_clipboard_image(&app).await;
+                        let _ = window::show_main_window_internal(&app);
+                        if let Some(win) = app.get_webview_window("main") {
+                            match res {
+                                Ok(text) => {
+                                    let _ = win.emit(
+                                        "promptx-ocr-result",
+                                        serde_json::json!({ "text": text }),
+                                    );
+                                }
+                                Err(err) => {
+                                    let _ = win.emit(
+                                        "promptx-ocr-error",
+                                        serde_json::json!({ "error": err }),
+                                    );
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+        let ok = result.is_ok();
+        status.push(("截图 OCR".to_string(), ocr_hotkey.clone(), ok));
+    }
+
+    // 顺序粘贴队列快捷键
+    if let Ok(shortcut) = parse_hotkey(&paste_queue_hotkey) {
+        let result = app
+            .global_shortcut()
+            .on_shortcut(shortcut, |app, _shortcut, event| {
+                if event.state == ShortcutState::Pressed {
+                    if let Some(win) = app.get_webview_window("main") {
+                        use tauri::Emitter;
+                        let _ = win.emit("promptx-paste-queue-next", serde_json::json!({}));
+                    }
+                }
+            });
+        let ok = result.is_ok();
+        status.push(("顺序粘贴".to_string(), paste_queue_hotkey.clone(), ok));
+    }
+
     *HOTKEY_STATUS.lock() = status;
 }
 
@@ -288,6 +393,7 @@ pub fn toggle_window_with_clipboard_capture(app: &tauri::AppHandle) {
         if window.is_visible().unwrap_or(false) {
             // 窗口已显示 → 隐藏（先隐藏，位置后台保存；失焦处理器见窗口已隐藏会跳过）
             window.hide().unwrap_or_default();
+            window::on_main_hidden(app);
             let app_bg = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 window::save_position(&app_bg);
@@ -300,6 +406,7 @@ pub fn toggle_window_with_clipboard_capture(app: &tauri::AppHandle) {
             // 恢复保存的位置（显示器已断开时自动居中），无保存位置则居中
             let state = app.state::<AppState>();
             window::restore_window_position(&window, &state);
+            window::on_main_shown(app);
 
             // 显示窗口并获取焦点
             window.show().unwrap_or_default();

@@ -1,8 +1,15 @@
 import { defineStore } from 'pinia'
+import { invoke } from '@tauri-apps/api/core'
+import { isTauri } from '@/utils/isTauri'
 import type { Prompt, Space } from '@/types'
+
+export type DesktopTab = 'prompts' | 'clipboard' | 'toolbox'
 
 export const useUiStore = defineStore('ui', {
   state: () => ({
+    activeTab: 'prompts' as DesktopTab,
+    dualPane: false,
+    toolboxInitialText: '',
     showSettings: false,
     showPromptEditor: false,
     showVariableForm: false,
@@ -38,6 +45,30 @@ export const useUiStore = defineStore('ui', {
   }),
 
   actions: {
+    setActiveTab(tab: DesktopTab) {
+      this.activeTab = tab
+    },
+
+    openToolbox(initialText = '') {
+      if (initialText) {
+        this.toolboxInitialText = initialText
+      }
+      this.showSettings = false
+      this.showHelp = false
+      this.showTemplateMarket = false
+      this.showPromptEditor = false
+      this.showSpaceEditor = false
+      this.activeTab = 'toolbox'
+    },
+
+    async toggleDualPane(force?: boolean) {
+      const next = typeof force === 'boolean' ? force : !this.dualPane
+      this.dualPane = next
+      if (isTauri()) {
+        await invoke('set_main_window_mode', { dualPane: next }).catch(() => {})
+      }
+    },
+
     showAiFallback(text: string) {
       this.aiFallbackData = { text }
       this.clearAiError()

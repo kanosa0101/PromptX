@@ -41,6 +41,70 @@ fn default_clipboard_optimize_hotkey() -> String {
     "Ctrl+Shift+B".to_string()
 }
 
+fn default_toolbox_hotkey() -> String {
+    "Ctrl+Shift+X".to_string()
+}
+
+fn default_ocr_hotkey() -> String {
+    "Ctrl+Shift+Q".to_string()
+}
+
+fn default_paste_queue_hotkey() -> String {
+    "Ctrl+Shift+G".to_string()
+}
+
+fn default_popup_placement() -> String {
+    "remember".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// 分应用粘贴定制规则
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct AppPasteRule {
+    pub id: String,
+    #[serde(rename = "appPattern")]
+    pub app_pattern: String,
+    #[serde(rename = "shortcutMode", default = "default_rule_shortcut")]
+    pub shortcut_mode: String,
+    #[serde(rename = "formatMode", default = "default_rule_format")]
+    pub format_mode: String,
+    #[serde(rename = "delayMs", default = "default_rule_delay")]
+    pub delay_ms: u64,
+}
+
+fn default_rule_shortcut() -> String {
+    "auto".to_string()
+}
+
+fn default_rule_format() -> String {
+    "follow".to_string()
+}
+
+fn default_rule_delay() -> u64 {
+    500
+}
+
+/// 端到端加密 WebDAV 同步配置
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct WebDavSettings {
+    pub enabled: bool,
+    pub url: String,
+    pub username: String,
+    /// 运行时由钥匙串填充；data.json 落盘时剥离为空
+    pub password: String,
+    #[serde(rename = "syncPassphrase")]
+    pub sync_passphrase: String,
+    #[serde(rename = "lastSyncAt", default)]
+    pub last_sync_at: Option<String>,
+    #[serde(rename = "lastSyncStatus", default)]
+    pub last_sync_status: Option<String>,
+}
+
 /// 设置模型（容器级 default：data.json 缺任何字段时取 Default 的对应值，
 /// 避免个别字段缺失导致整个文件解析失败、主备双双被隔离重置）
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -95,6 +159,33 @@ pub struct Settings {
     /// 绑定的浏览器扩展 ID（chrome-extension://<ID>/）
     #[serde(rename = "extensionId", default)]
     pub extension_id: String,
+    /// 独立本地文本工具箱快捷键
+    #[serde(rename = "toolboxHotkey", default = "default_toolbox_hotkey")]
+    pub toolbox_hotkey: String,
+    /// 剪贴板图片 OCR 提取快捷键
+    #[serde(rename = "ocrHotkey", default = "default_ocr_hotkey")]
+    pub ocr_hotkey: String,
+    /// 顺序粘贴队列下一条快捷键
+    #[serde(rename = "pasteQueueHotkey", default = "default_paste_queue_hotkey")]
+    pub paste_queue_hotkey: String,
+    /// 窗口唤起定位策略：remember / center / edge / cursor / caret
+    #[serde(rename = "popupPlacement", default = "default_popup_placement")]
+    pub popup_placement: String,
+    /// 失焦隐藏时收拢为屏幕边缘悬浮胶囊
+    #[serde(rename = "capsuleEnabled", default)]
+    pub capsule_enabled: bool,
+    /// AI 优化请求前可逆隐私脱敏开关
+    #[serde(rename = "aiPrivacyScrub", default = "default_true")]
+    pub ai_privacy_scrub: bool,
+    /// 轻量文本剪贴板监听开关
+    #[serde(rename = "clipboardMonitorEnabled", default = "default_true")]
+    pub clipboard_monitor_enabled: bool,
+    /// 分应用粘贴适配规则列表
+    #[serde(rename = "appPasteRules", default)]
+    pub app_paste_rules: Vec<AppPasteRule>,
+    /// 端到端加密 WebDAV 同步配置
+    #[serde(default)]
+    pub webdav: WebDavSettings,
 }
 
 impl Default for Settings {
@@ -119,6 +210,15 @@ impl Default for Settings {
             optimize_preview: false,
             nm_enabled: false,
             extension_id: String::new(),
+            toolbox_hotkey: default_toolbox_hotkey(),
+            ocr_hotkey: default_ocr_hotkey(),
+            paste_queue_hotkey: default_paste_queue_hotkey(),
+            popup_placement: default_popup_placement(),
+            capsule_enabled: false,
+            ai_privacy_scrub: true,
+            clipboard_monitor_enabled: true,
+            app_paste_rules: Vec::new(),
+            webdav: WebDavSettings::default(),
         }
     }
 }

@@ -24,7 +24,70 @@ export interface Prompt {
   updatedAt: string
   // 收藏（置顶）：列表中收藏项优先展示。旧数据无此字段，按未收藏处理
   favorite?: boolean
+  // 置顶（Ctrl+P 固定到列表最前）：优先级高于普通收藏。旧数据无此字段，按 false 处理
+  pinned?: boolean
 }
+
+// 轻量剪贴板历史条目（纯文本/代码片段）
+export interface ClipboardEntry {
+  id: string
+  text: string
+  sourceApp?: string
+  pinned?: boolean
+  usageCount?: number
+  createdAt: string
+  updatedAt: string
+}
+
+// 窗口唤起定位策略
+export type PopupPlacement = 'remember' | 'center' | 'edge' | 'cursor' | 'caret'
+
+// 分应用粘贴定制规则
+export interface AppPasteRule {
+  id: string
+  appPattern: string
+  shortcutMode: 'auto' | 'ctrl_v' | 'ctrl_shift_v'
+  formatMode: 'follow' | 'plain'
+  delayMs: number
+}
+
+// 端到端加密 WebDAV 同步配置（密码与主加密口令仅在运行时由凭据库/本地安全存储提供）
+export interface WebDavSettings {
+  enabled: boolean
+  url: string
+  username: string
+  password: string
+  syncPassphrase: string
+  lastSyncAt?: string | null
+  lastSyncStatus?: string | null
+}
+
+// 桌面悬浮贴纸载荷
+export interface StickerItem {
+  id: string
+  title: string
+  content: string
+  opacity?: number
+  zoom?: number
+  pinnedAt?: string
+}
+
+// 本地确定性文本工具转换类型（独立于 AI 优化）
+export type TextTransformKind =
+  | 'clean_pdf_breaks'
+  | 'collapse_blank_lines'
+  | 'strip_markdown'
+  | 'clean_url'
+  | 'format_json'
+  | 'minify_json'
+  | 'snake_case'
+  | 'camel_case'
+  | 'pascal_case'
+  | 'kebab_case'
+  | 'upper_case'
+  | 'lower_case'
+  | 'dedupe_lines'
+  | 'sort_lines'
 
 // 导入结果（双端一致的导入返回）
 export interface ImportResult {
@@ -73,6 +136,7 @@ export interface AppData<S = unknown> {
   settings: S
   spaces: Space[]
   prompts: Prompt[]
+  clipboardHistory?: ClipboardEntry[]
 }
 
 // ===== AI 优化（两端共用）=====
@@ -150,6 +214,8 @@ export interface AiSettings {
   optimizeTemplate: string
   // 推理模式（深度思考）：开启更慢，默认关闭
   optimizeThinking: boolean
+  // 请求前自动可逆脱敏（掩码 API Key / JWT / 私有 IP / 邮箱 / 密钥连接串，返回后自动还原）
+  aiPrivacyScrub?: boolean
 }
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
@@ -160,4 +226,15 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   // 模板正文只保留这一份：设置里不物化默认值，避免默认模板更新后无法生效。
   optimizeTemplate: '',
   optimizeThinking: false,
+  aiPrivacyScrub: true,
+}
+
+export const DEFAULT_WEBDAV_SETTINGS: WebDavSettings = {
+  enabled: false,
+  url: '',
+  username: '',
+  password: '',
+  syncPassphrase: '',
+  lastSyncAt: null,
+  lastSyncStatus: null,
 }

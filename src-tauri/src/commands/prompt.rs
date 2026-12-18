@@ -36,6 +36,7 @@ pub fn create_prompt_core(
         created_at: now,
         updated_at: now,
         favorite: false,
+        pinned: false,
     };
 
     data.prompts.push(new_prompt.clone());
@@ -86,6 +87,9 @@ pub fn update_prompt_core(
         }
         if let Some(favorite) = updates.favorite {
             prompt.favorite = favorite;
+        }
+        if let Some(pinned) = updates.pinned {
+            prompt.pinned = pinned;
         }
         prompt.updated_at = now;
 

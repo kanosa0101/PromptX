@@ -1,8 +1,13 @@
 /**
  * PromptX 桌面端类型定义（共享类型见 shared/types.ts）
  */
-import type { AiSettings } from '@shared/types'
-import { DEFAULT_AI_SETTINGS } from '@shared/types'
+import type {
+  AiSettings,
+  AppPasteRule,
+  PopupPlacement,
+  WebDavSettings,
+} from '@shared/types'
+import { DEFAULT_AI_SETTINGS, DEFAULT_WEBDAV_SETTINGS } from '@shared/types'
 
 // 共享类型：Variable / Prompt / Space / MatchResult / SearchResult /
 // SystemVariableName / AppData / AI 常量 / AiSettings
@@ -32,6 +37,22 @@ export interface Settings extends AiSettings {
   optimizePreview: boolean
   // 剪贴板优化快捷键（优化剪贴板内容并写回）
   clipboardOptimizeHotkey: string
+  // 独立本地文本工具箱快捷键
+  toolboxHotkey?: string
+  // 剪贴板图片 OCR 快捷键
+  ocrHotkey?: string
+  // 顺序粘贴队列下一条快捷键
+  pasteQueueHotkey?: string
+  // 窗口唤起定位策略
+  popupPlacement?: PopupPlacement
+  // 失焦收拢为贴边悬浮胶囊
+  capsuleEnabled?: boolean
+  // 轻量文本剪贴板监听开关
+  clipboardMonitorEnabled?: boolean
+  // 分应用粘贴适配规则
+  appPasteRules?: AppPasteRule[]
+  // 端到端加密 WebDAV 同步配置
+  webdav?: WebDavSettings
 }
 
 // 应用数据结构
@@ -66,4 +87,12 @@ export const DEFAULT_SETTINGS: Settings = {
   optimizeHotkey: 'Ctrl+Alt+O',
   clipboardOptimizeHotkey: 'Ctrl+Shift+B',
   optimizePreview: false,
+  toolboxHotkey: 'Ctrl+Shift+X',
+  ocrHotkey: 'Ctrl+Shift+Q',
+  pasteQueueHotkey: 'Ctrl+Shift+G',
+  popupPlacement: 'remember',
+  capsuleEnabled: false,
+  clipboardMonitorEnabled: true,
+  appPasteRules: [],
+  webdav: { ...DEFAULT_WEBDAV_SETTINGS },
 }

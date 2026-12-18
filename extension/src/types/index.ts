@@ -1,19 +1,20 @@
 /**
  * PromptX 浏览器扩展端类型定义（共享类型见 shared/types.ts）
  */
-import type { AiSettings, AppData as SharedAppData, Prompt, Space } from '@shared/types'
-import { DEFAULT_AI_SETTINGS } from '@shared/types'
+import type { AiSettings, AppData as SharedAppData, Prompt, Space, WebDavSettings } from '@shared/types'
+import { DEFAULT_AI_SETTINGS, DEFAULT_WEBDAV_SETTINGS } from '@shared/types'
 
 // 共享类型：Variable / Prompt / Space / MatchResult / SearchResult /
 // SystemVariableName / AppData / AI 常量 / AiSettings
 export * from '@shared/types'
 
-// 设置模型（扩展端：主题/语言/结果数 + AI 公共子集）
+// 设置模型（扩展端：主题/语言/结果数 + AI 公共子集 + E2EE WebDAV 配置）
 export interface Settings extends AiSettings {
   theme: 'light' | 'dark' | 'system'
   language: string
   maxResults: number
   optimizePreview: boolean
+  webdav?: WebDavSettings
 }
 
 // 应用数据结构（settings 为扩展端 Settings）
@@ -25,7 +26,8 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   language: 'system',
   maxResults: 6,
-  optimizePreview: false
+  optimizePreview: false,
+  webdav: { ...DEFAULT_WEBDAV_SETTINGS }
 }
 
 // 默认空间
@@ -128,5 +130,6 @@ export const DEFAULT_APP_DATA: ExtensionAppData = {
   version: '1.0.0',
   settings: DEFAULT_SETTINGS,
   spaces: DEFAULT_SPACES,
-  prompts: DEFAULT_PROMPTS
+  prompts: DEFAULT_PROMPTS,
+  clipboardHistory: []
 }

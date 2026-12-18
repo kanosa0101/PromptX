@@ -3,8 +3,14 @@
  * highlightMatches 的 HTML 转义是 v-html 的 XSS 防线，必须覆盖
  */
 import { describe, it, expect } from 'vitest'
-import { searchPrompts, highlightMatches, truncate } from '../search'
-import type { Prompt } from '../types'
+import {
+  searchPrompts,
+  highlightMatches,
+  truncate,
+  sortPromptsForDisplay,
+  searchClipboardEntries,
+} from '../search'
+import type { ClipboardEntry, Prompt, Space } from '../types'
 
 function makePrompt(overrides: Partial<Prompt>): Prompt {
   return {
@@ -108,5 +114,90 @@ describe('truncate', () => {
 
   it('超长文本截断并追加省略号', () => {
     expect(truncate('abcdef', 3)).toBe('abc...')
+  })
+})
+
+describe('五维检索与剪贴板历史搜索', () => {
+  const spaces: Space[] = [
+    {
+      id: 'space_default',
+      name: '默认',
+      icon: '📁',
+      color: '#3B82F6',
+      order: 0,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+    {
+      id: 'space_work',
+      name: '工作',
+      icon: '💼',
+      color: '#10B981',
+      order: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+  ]
+
+  const prompts = [
+    makePrompt({
+      id: 'p1',
+      title: 'TS 报错排查',
+      content: '查看 Error TS2345 堆栈',
+      tags: ['dev', 'ts'],
+      favorite: true,
+      spaceId: 'space_work',
+    }),
+    makePrompt({
+      id: 'p2',
+      title: '英文润色',
+      content: '翻译成 {{lang}}',
+      tags: ['writing'],
+      pinned: true,
+      variables: [{ name: 'lang', type: 'custom' }],
+      spaceId: 'space_default',
+    }),
+  ]
+
+  it('支持 tag:/space:/fav:/pin:/has:var 与 /regex/ 检索', () => {
+    expect(searchPrompts(prompts, 'tag:ts', undefined, { spaces }).map((p) => p.id)).toEqual(['p1'])
+    expect(searchPrompts(prompts, 'space:工作', 'space_default', { spaces }).map((p) => p.id)).toEqual(['p1'])
+    expect(searchPrompts(prompts, 'is:fav').map((p) => p.id)).toEqual(['p1'])
+    expect(searchPrompts(prompts, 'pin:true').map((p) => p.id)).toEqual(['p2'])
+    expect(searchPrompts(prompts, 'has:var').map((p) => p.id)).toEqual(['p2'])
+
+    const regexHits = searchPrompts(prompts, '/TS\\d+/')
+    expect(regexHits.map((p) => p.id)).toEqual(['p1'])
+    expect(regexHits[0].matches?.[0].key).toBe('content')
+  })
+
+  it('置顶项排在收藏项前面', () => {
+    const sorted = sortPromptsForDisplay(prompts)
+    expect(sorted.map((p) => p.id)).toEqual(['p2', 'p1'])
+  })
+
+  it('剪贴板历史支持 app: 前缀、拼音与正则搜索', () => {
+    const clips: ClipboardEntry[] = [
+      {
+        id: 'c1',
+        text: 'docker compose up -d',
+        sourceApp: 'WindowsTerminal.exe',
+        createdAt: '2026-12-01T10:00:00.000Z',
+        updatedAt: '2026-12-01T10:00:00.000Z',
+      },
+      {
+        id: 'c2',
+        text: '数据库连接异常错误',
+        sourceApp: 'Code.exe',
+        pinned: true,
+        createdAt: '2026-12-01T09:00:00.000Z',
+        updatedAt: '2026-12-01T09:00:00.000Z',
+      },
+    ]
+
+    expect(searchClipboardEntries(clips, 'app:terminal').map((c) => c.id)).toEqual(['c1'])
+    expect(searchClipboardEntries(clips, 'pin:true').map((c) => c.id)).toEqual(['c2'])
+    expect(searchClipboardEntries(clips, '/compose\\s+up/').map((c) => c.id)).toEqual(['c1'])
+    expect(searchClipboardEntries(clips, 'shujuku').map((c) => c.id)).toEqual(['c2'])
   })
 })

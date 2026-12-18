@@ -35,6 +35,7 @@ const aiModel = ref(settingsStore.aiModel)
 const optimizeTemplate = ref(settingsStore.optimizeTemplate)
 const optimizeThinking = ref(settingsStore.optimizeThinking)
 const optimizePreview = ref(settingsStore.optimizePreview)
+const aiPrivacyScrub = ref(settingsStore.aiPrivacyScrub ?? true)
 const isTestingAi = ref(false)
 const showApiKey = ref(false)
 
@@ -84,6 +85,12 @@ watch(
   () => settingsStore.optimizePreview,
   (v) => {
     optimizePreview.value = v
+  }
+)
+watch(
+  () => settingsStore.aiPrivacyScrub,
+  (v) => {
+    aiPrivacyScrub.value = v ?? true
   }
 )
 
@@ -193,6 +200,13 @@ const toggleThinking = () => {
 // 切换优化结果预览确认（即时保存）
 const togglePreview = () => {
   settingsStore.updateSettings({ optimizePreview: optimizePreview.value }).catch((error) => {
+    emit('status', t('aiSettings.saveFailed', { error: error instanceof Error ? error.message : String(error) }))
+  })
+}
+
+// 切换请求前敏感信息可逆脱敏
+const togglePrivacyScrub = () => {
+  settingsStore.updateSettings({ aiPrivacyScrub: aiPrivacyScrub.value }).catch((error) => {
     emit('status', t('aiSettings.saveFailed', { error: error instanceof Error ? error.message : String(error) }))
   })
 }
@@ -335,6 +349,26 @@ const handleTestAi = async () => {
         type="checkbox"
         class="w-4 h-4"
         @change="togglePreview"
+      >
+    </div>
+
+    <div
+      class="setting-item flex items-center justify-between py-1.5"
+      :title="t('aiPrivacy.scrubHint')"
+    >
+      <span class="setting-label text-sm text-foreground dark:text-foreground-dark flex items-center gap-1.5">
+        <AppIcon
+          name="shield"
+          :size="13"
+          class="text-primary"
+        />
+        <span>{{ t('aiPrivacy.scrubLabel') }}</span>
+      </span>
+      <input
+        v-model="aiPrivacyScrub"
+        type="checkbox"
+        class="w-4 h-4"
+        @change="togglePrivacyScrub"
       >
     </div>
 

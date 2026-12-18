@@ -44,6 +44,9 @@ pub struct Prompt {
     /// 收藏（置顶展示）；旧数据缺字段时回退 false
     #[serde(rename = "favorite")]
     pub favorite: bool,
+    /// 置顶（Ctrl+P 固定到列表最前）；旧数据缺字段时回退 false
+    #[serde(rename = "pinned", default)]
+    pub pinned: bool,
 }
 
 impl Default for Prompt {
@@ -61,6 +64,7 @@ impl Default for Prompt {
             created_at: now,
             updated_at: now,
             favorite: false,
+            pinned: false,
         }
     }
 }
@@ -85,6 +89,8 @@ pub struct PromptUpdate {
     pub space_id: Option<String>,
     #[serde(rename = "favorite")]
     pub favorite: Option<bool>,
+    #[serde(rename = "pinned")]
+    pub pinned: Option<bool>,
 }
 
 #[cfg(test)]

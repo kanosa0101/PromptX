@@ -67,11 +67,14 @@ export const usePromptStore = defineStore('prompt', {
     filteredPrompts(): Prompt[] {
       const settingsStore = useSettingsStore()
       const maxResults = settingsStore.maxResults || 6
-      const results = useSearch(this.sortedByCreated, this.searchQuery, this.currentSpaceId)
-      // 收藏置顶：收藏项排在结果前部（组内保持原有顺序——相关度/创建时间）
-      const favorites = results.filter((p) => p.favorite)
-      const others = results.filter((p) => !p.favorite)
-      return [...favorites, ...others].slice(0, maxResults)
+      const results = useSearch(this.sortedByCreated, this.searchQuery, this.currentSpaceId, {
+        spaces: this.spaces,
+      })
+      // 置顶 > 收藏 > 普通（组内保持搜索相关度或创建时间顺序）
+      const pinned = results.filter((p) => p.pinned)
+      const favorites = results.filter((p) => !p.pinned && p.favorite)
+      const others = results.filter((p) => !p.pinned && !p.favorite)
+      return [...pinned, ...favorites, ...others].slice(0, maxResults)
     },
     selectedPrompt(): Prompt | undefined {
       return this.filteredPrompts[this.selectedIndex]
@@ -105,6 +108,10 @@ export const usePromptStore = defineStore('prompt', {
           // 空间按 order 字段排序（与拖拽排序持久化的顺序一致）
           this.spaces = [...(data.spaces || [])].sort((a, b) => a.order - b.order)
           this.prompts = data.prompts || []
+          if (data.clipboardHistory) {
+            const { useClipboardStore } = await import('./clipboardStore')
+            useClipboardStore().hydrate(data.clipboardHistory)
+          }
         } else {
           const cached = localStorage.getItem('promptx_web_data')
           if (cached) {
@@ -212,7 +219,18 @@ export const usePromptStore = defineStore('prompt', {
       }
     },
 
-    async selectAndOutput(prompt: Prompt) {
+    async togglePinPrompt(prompt: Prompt) {
+      return await this.updatePrompt(prompt.id, { pinned: !prompt.pinned })
+    },
+
+    async selectAndOutput(
+      prompt: Prompt,
+      options?: { copyOnly?: boolean; plainOnly?: boolean; resolvedOverride?: string },
+    ) {
+      if (options?.resolvedOverride !== undefined) {
+        await this.outputPrompt(prompt, {}, options)
+        return
+      }
       const uiStore = useUiStore()
       const variables = this.parseVariables(prompt.content)
 
@@ -221,44 +239,57 @@ export const usePromptStore = defineStore('prompt', {
       if (customVariables.length > 0) {
         uiStore.openVariableForm(prompt)
       } else {
-        await this.outputPrompt(prompt)
+        await this.outputPrompt(prompt, {}, options)
       }
     },
 
-    async outputPrompt(prompt: Prompt, customValues: Record<string, string> = {}) {
+    async outputPrompt(
+      prompt: Prompt,
+      customValues: Record<string, string> = {},
+      options?: { copyOnly?: boolean; plainOnly?: boolean; resolvedOverride?: string },
+    ) {
       try {
-        // 获取唤醒时保存的剪贴板内容（而非当前剪贴板）
-        // 这是在窗口显示前执行 Ctrl+C 时捕获的内容
-        let clipboardText = ''
-        if (isTauri()) {
-          try {
-            clipboardText = await invoke<string>('get_wakeup_clipboard')
-          } catch {
-            clipboardText = ''
+        let outputText = options?.resolvedOverride
+        if (outputText === undefined) {
+          // 获取唤醒时保存的剪贴板内容（而非当前剪贴板）
+          // 这是在窗口显示前执行 Ctrl+C 时捕获的内容
+          let clipboardText = ''
+          if (isTauri()) {
+            try {
+              clipboardText = await invoke<string>('get_wakeup_clipboard')
+            } catch {
+              clipboardText = ''
+            }
+          } else {
+            try {
+              clipboardText = (await navigator.clipboard.readText()) || ''
+            } catch {
+              clipboardText = ''
+            }
           }
-        } else {
-          try {
-            clipboardText = (await navigator.clipboard.readText()) || ''
-          } catch {
-            clipboardText = ''
+
+          // 准备变量值
+          const values: Record<string, string> = {
+            ...customValues,
+            clipboard: clipboardText,
+            date: this.formatDate(new Date()),
+            time: this.formatTime(new Date()),
+            timestamp: String(Math.floor(Date.now() / 1000)),
           }
+
+          outputText = this.replaceVariables(prompt.content, values)
         }
 
-        // 准备变量值
-        const values: Record<string, string> = {
-          ...customValues,
-          clipboard: clipboardText,
-          date: this.formatDate(new Date()),
-          time: this.formatTime(new Date()),
-          timestamp: String(Math.floor(Date.now() / 1000)),
-        }
-
-        // 替换变量
-        const outputText = this.replaceVariables(prompt.content, values)
-
         if (isTauri()) {
-          // 输出到剪贴板并模拟粘贴，自动恢复原剪贴板
-          await invoke('paste_and_restore', { text: outputText })
+          if (options?.copyOnly) {
+            await invoke('copy_text_only', { text: outputText, hideAfter: true })
+          } else {
+            // 输出到剪贴板并模拟粘贴，自动恢复原剪贴板
+            await invoke(
+              'paste_and_restore',
+              options?.plainOnly ? { text: outputText, plainOnly: true } : { text: outputText },
+            )
+          }
           // 更新使用计数
           await invoke('update_prompt_usage', { id: prompt.id })
         } else {
@@ -270,7 +301,7 @@ export const usePromptStore = defineStore('prompt', {
             this.saveWebData()
           }
           const uiStore = useUiStore()
-          uiStore.showAiNotice(t('optimizer.doneClipboard'))
+          uiStore.showAiNotice(options?.copyOnly ? t('preview.copiedNotice') : t('optimizer.doneClipboard'))
           window.setTimeout(() => uiStore.clearAiNotice(), 2500)
         }
       } catch (error) {

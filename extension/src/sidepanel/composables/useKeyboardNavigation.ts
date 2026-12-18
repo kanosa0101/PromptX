@@ -41,10 +41,33 @@ export function useKeyboardNavigation() {
       return
     }
 
+    // Ctrl+\ 切换详情预览区
+    if (e.ctrlKey && (e.key === '\\' || e.code === 'Backslash')) {
+      e.preventDefault()
+      uiStore.setActiveTab('prompts')
+      uiStore.togglePreviewPane()
+      return
+    }
+
     // Ctrl+N 新建提示词（与空状态提示文案一致）
     if (e.ctrlKey && (e.key === 'n' || e.key === 'N')) {
       e.preventDefault()
       uiStore.openEditor()
+      return
+    }
+
+    // 仅在提示词列表页启用上下移动/回车输出/置顶快捷键，避免抢占工具箱 textarea 编辑键位
+    if (uiStore.activeTab !== 'prompts') {
+      return
+    }
+
+    // Ctrl+P 置顶/取消置顶当前提示词
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === 'p' || e.key === 'P')) {
+      e.preventDefault()
+      const selected = promptStore.selectedPrompt
+      if (selected) {
+        promptStore.togglePinPrompt(selected)
+      }
       return
     }
 
@@ -61,7 +84,7 @@ export function useKeyboardNavigation() {
         e.preventDefault()
         const selected = promptStore.selectedPrompt
         if (selected) {
-          promptStore.selectAndOutput(selected)
+          promptStore.selectAndOutput(selected, e.ctrlKey ? { copyOnly: true } : undefined)
         }
         break
       }
