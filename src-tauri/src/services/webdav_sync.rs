@@ -138,55 +138,47 @@ fn ts_ms(dt: DateTime<Utc>) -> i64 {
     dt.timestamp_millis()
 }
 
+fn merge_lww<T, FId, FTs>(local: Vec<T>, remote: Vec<T>, id_of: FId, ts_of: FTs) -> Vec<T>
+where
+    FId: Fn(&T) -> &str,
+    FTs: Fn(&T) -> DateTime<Utc>,
+{
+    use std::collections::hash_map::Entry;
+    let mut map: HashMap<String, T> = remote
+        .into_iter()
+        .map(|item| (id_of(&item).to_string(), item))
+        .collect();
+    for item in local {
+        match map.entry(id_of(&item).to_string()) {
+            Entry::Vacant(v) => {
+                v.insert(item);
+            }
+            Entry::Occupied(mut o) => {
+                if ts_ms(ts_of(&item)) >= ts_ms(ts_of(o.get())) {
+                    o.insert(item);
+                }
+            }
+        }
+    }
+    map.into_values().collect()
+}
+
 /// 按 ID + updatedAt（Last-Write-Wins）确定性双向合并本地与远端数据
 pub fn merge_synced_payload(
     local: SyncedVaultPayload,
     remote: SyncedVaultPayload,
 ) -> SyncedVaultPayload {
-    let mut space_map: HashMap<String, Space> = remote
-        .spaces
-        .into_iter()
-        .map(|s| (s.id.clone(), s))
-        .collect();
-    for s in local.spaces {
-        match space_map.get(&s.id) {
-            Some(existing) if ts_ms(existing.updated_at) > ts_ms(s.updated_at) => {}
-            _ => {
-                space_map.insert(s.id.clone(), s);
-            }
-        }
-    }
-    let mut spaces: Vec<Space> = space_map.into_values().collect();
+    let mut spaces = merge_lww(local.spaces, remote.spaces, |s| &s.id, |s| s.updated_at);
     spaces.sort_by_key(|s| s.order);
 
-    let mut prompt_map: HashMap<String, Prompt> = remote
-        .prompts
-        .into_iter()
-        .map(|p| (p.id.clone(), p))
-        .collect();
-    for p in local.prompts {
-        match prompt_map.get(&p.id) {
-            Some(existing) if ts_ms(existing.updated_at) > ts_ms(p.updated_at) => {}
-            _ => {
-                prompt_map.insert(p.id.clone(), p);
-            }
-        }
-    }
+    let prompts = merge_lww(local.prompts, remote.prompts, |p| &p.id, |p| p.updated_at);
 
-    let mut clip_map: HashMap<String, ClipboardEntry> = remote
-        .clipboard_history
-        .into_iter()
-        .map(|c| (c.id.clone(), c))
-        .collect();
-    for c in local.clipboard_history {
-        match clip_map.get(&c.id) {
-            Some(existing) if ts_ms(existing.updated_at) > ts_ms(c.updated_at) => {}
-            _ => {
-                clip_map.insert(c.id.clone(), c);
-            }
-        }
-    }
-    let mut clipboard_history: Vec<ClipboardEntry> = clip_map.into_values().collect();
+    let mut clipboard_history = merge_lww(
+        local.clipboard_history,
+        remote.clipboard_history,
+        |c| &c.id,
+        |c| c.updated_at,
+    );
     clipboard_history.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     clipboard_history.truncate(crate::services::clipboard_monitor::MAX_CLIPBOARD_HISTORY);
 
@@ -194,7 +186,7 @@ pub fn merge_synced_payload(
         version: 1,
         synced_at: Utc::now().to_rfc3339(),
         spaces,
-        prompts: prompt_map.into_values().collect(),
+        prompts,
         clipboard_history,
     }
 }

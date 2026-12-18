@@ -165,9 +165,8 @@ pub fn start_clipboard_monitor(app: tauri::AppHandle) {
             last_text = text.clone();
 
             let source_app = foreground_process_name();
-            let app_clone = app.clone();
             let changed = {
-                let state = app_clone.state::<AppState>();
+                let state = app.state::<AppState>();
                 let storage = state.storage.write();
                 record_clipboard_entry(&storage, text, source_app).unwrap_or(false)
             };

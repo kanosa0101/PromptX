@@ -17,11 +17,8 @@ pub trait ApiKeyStore: Send + Sync {
 
 #[cfg(target_os = "windows")]
 const SERVICE: &str = "PromptX";
-#[cfg(target_os = "windows")]
 const USER: &str = "ai_api_key";
-#[cfg(target_os = "windows")]
 const USER_WEBDAV_PASSWORD: &str = "webdav_password";
-#[cfg(target_os = "windows")]
 const USER_WEBDAV_PASSPHRASE: &str = "webdav_passphrase";
 
 /// 串行化 Windows 凭据管理器访问：keyring-rs 文档注明同条目多线程并发读写不保序
@@ -118,38 +115,17 @@ impl ApiKeyStore for OsKeychainStore {
 
 /// 系统钥匙串实例（AI API Key）
 pub fn keychain() -> OsKeychainStore {
-    #[cfg(target_os = "windows")]
-    {
-        OsKeychainStore::for_user(USER)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        OsKeychainStore
-    }
+    OsKeychainStore::for_user(USER)
 }
 
 /// WebDAV 密码凭据实例
 pub fn webdav_password_store() -> OsKeychainStore {
-    #[cfg(target_os = "windows")]
-    {
-        OsKeychainStore::for_user(USER_WEBDAV_PASSWORD)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        OsKeychainStore
-    }
+    OsKeychainStore::for_user(USER_WEBDAV_PASSWORD)
 }
 
 /// WebDAV E2EE 主口令凭据实例
 pub fn webdav_passphrase_store() -> OsKeychainStore {
-    #[cfg(target_os = "windows")]
-    {
-        OsKeychainStore::for_user(USER_WEBDAV_PASSPHRASE)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        OsKeychainStore
-    }
+    OsKeychainStore::for_user(USER_WEBDAV_PASSPHRASE)
 }
 
 /// 将 key 存入钥匙串并回读校验，确认可被持久化读回后才返回 true。
