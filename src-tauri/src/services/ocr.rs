@@ -5,6 +5,7 @@
 
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
+#[cfg(any(target_os = "windows", test))]
 fn is_cjk_or_fullwidth(ch: char) -> bool {
     matches!(
         ch as u32,
@@ -17,6 +18,7 @@ fn is_cjk_or_fullwidth(ch: char) -> bool {
 }
 
 /// 清理单行 WinRT OCR 文本：移除相邻 CJK 字符/全角标点间的多余 ASCII 空格，保留英文单词空格
+#[cfg(any(target_os = "windows", test))]
 pub fn clean_cjk_ocr_spaces(line: &str) -> String {
     let chars: Vec<char> = line.trim().chars().collect();
     if chars.is_empty() {
@@ -37,6 +39,7 @@ pub fn clean_cjk_ocr_spaces(line: &str) -> String {
 }
 
 /// 合并多行 OCR 文本，过滤空行并保留真实换行
+#[cfg(any(target_os = "windows", test))]
 pub fn clean_ocr_lines(lines: &[String]) -> String {
     lines
         .iter()
