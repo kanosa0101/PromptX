@@ -4,10 +4,15 @@ import { useI18n } from 'vue-i18n'
 import { usePromptStore } from '@/stores/promptStore'
 import { useClipboardStore } from '@/stores/clipboardStore'
 import { useSettingsStore } from '@/stores/settingsStore'
-import { useUiStore, type DesktopTab } from '@/stores/uiStore'
+import { useUiStore } from '@/stores/uiStore'
 import { invoke } from '@tauri-apps/api/core'
 import { isTauri } from '@/utils/isTauri'
 import AppIcon from '@shared/ui/components/AppIcon.vue'
+
+const emit = defineEmits<{
+  openTranslate: [text: string]
+  cleanMarkdown: []
+}>()
 
 const { t } = useI18n()
 const promptStore = usePromptStore()
@@ -15,7 +20,6 @@ const clipboardStore = useClipboardStore()
 const settingsStore = useSettingsStore()
 const uiStore = useUiStore()
 
-// 本地输入值（按当前标签页分别同步 promptStore 或 clipboardStore）
 const localQuery = ref(
   uiStore.activeTab === 'clipboard' ? clipboardStore.searchQuery : promptStore.searchQuery,
 )
@@ -62,49 +66,41 @@ const inputPlaceholder = computed(() =>
     : t('search.placeholderDesktop'),
 )
 
-const switchTab = async (tab: DesktopTab) => {
-  if (tab === 'toolbox' && !uiStore.toolboxInitialText) {
-    let text = ''
-    if (isTauri()) {
-      text = await invoke<string>('get_wakeup_clipboard').catch(() => '')
-    }
-    uiStore.openToolbox(text)
-    return
-  }
-  uiStore.setActiveTab(tab)
-}
-
-const triggerOcr = async () => {
+const triggerScreenshot = async () => {
+  if (!isTauri()) return
   try {
-    const text = await clipboardStore.runClipboardOcr()
-    if (!text) {
-      uiStore.showAiError(t('clipboardHistory.ocrEmpty'))
-      return
-    }
-    uiStore.openToolbox(text)
-    uiStore.showAiNotice(t('clipboardHistory.ocrDone', { count: text.length }))
-    setTimeout(() => uiStore.clearAiNotice(), 2600)
+    await invoke('start_screenshot_capture')
   } catch (err) {
     uiStore.showAiError(
-      t('clipboardHistory.ocrFailed', { error: err instanceof Error ? err.message : String(err) }),
+      t('screenshot.captureFailed', { error: err instanceof Error ? err.message : String(err) }),
     )
   }
 }
 
-const showSettings = () => {
-  uiStore.showSettingsPanel()
-}
-
-const showHelp = () => {
-  uiStore.openHelp()
-}
-
-// 自动聚焦输入框（面板关闭后也恢复焦点）
-watch(() => uiStore.showSettings || uiStore.showHelp || uiStore.showPromptEditor || uiStore.showSpaceEditor || uiStore.showVariableForm, (isPanelOpen) => {
-  if (!isPanelOpen) {
-    setTimeout(() => inputRef.value?.focus(), 50)
+const triggerQuickTranslate = async () => {
+  let text = ''
+  if (isTauri()) {
+    text = await invoke<string>('get_wakeup_clipboard').catch(() => '')
+  } else {
+    text = await navigator.clipboard.readText().catch(() => '')
   }
-})
+  emit('openTranslate', text)
+}
+
+watch(
+  () =>
+    uiStore.showSettings ||
+    uiStore.showHelp ||
+    uiStore.showPromptEditor ||
+    uiStore.showSpaceEditor ||
+    uiStore.showVariableForm ||
+    Boolean(uiStore.translateModal),
+  (isPanelOpen) => {
+    if (!isPanelOpen) {
+      setTimeout(() => inputRef.value?.focus(), 50)
+    }
+  },
+)
 
 onMounted(() => {
   inputRef.value?.focus()
@@ -117,7 +113,6 @@ onMounted(() => {
     role="search"
   >
     <div class="flex items-center gap-2.5 px-4 pt-2.5 pb-1.5">
-      <!-- 搜索图标（可拖拽） -->
       <span
         data-tauri-drag-region
         class="text-muted group-focus-within:text-primary transition-colors cursor-move flex items-center"
@@ -128,7 +123,6 @@ onMounted(() => {
         />
       </span>
 
-      <!-- 搜索输入框 -->
       <input
         ref="inputRef"
         v-model="localQuery"
@@ -139,7 +133,6 @@ onMounted(() => {
         @input="onInput"
       >
 
-      <!-- 操作按钮 -->
       <div class="flex items-center gap-1 shrink-0">
         <button
           v-if="uiStore.activeTab === 'prompts'"
@@ -157,23 +150,10 @@ onMounted(() => {
           />
         </button>
         <button
-          v-if="isTauri()"
-          class="p-1.5 rounded-lg hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-primary transition-colors flex items-center justify-center disabled:opacity-40"
-          :disabled="clipboardStore.ocrRunning"
-          :aria-label="t('clipboardHistory.ocrFromClipboard')"
-          :title="t('clipboardHistory.ocrFromClipboard')"
-          @click="triggerOcr"
-        >
-          <AppIcon
-            name="scan-text"
-            :size="15"
-          />
-        </button>
-        <button
           class="p-1.5 rounded-lg hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-foreground dark:hover:text-foreground-dark transition-colors flex items-center justify-center"
           :aria-label="t('common.help')"
           :title="t('common.help')"
-          @click="showHelp"
+          @click="uiStore.openHelp()"
         >
           <AppIcon
             name="help"
@@ -184,7 +164,7 @@ onMounted(() => {
           class="p-1.5 rounded-lg hover:bg-surface dark:hover:bg-surface-dark text-muted hover:text-foreground dark:hover:text-foreground-dark transition-colors flex items-center justify-center"
           :aria-label="t('common.settings')"
           :title="t('common.settings')"
-          @click="showSettings"
+          @click="uiStore.showSettingsPanel()"
         >
           <AppIcon
             name="settings"
@@ -194,14 +174,14 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- 工作区模式切换（提示词 / 轻量剪贴板 / 独立本地文本工具箱） -->
+    <!-- 精简双页签（提示词 | 剪贴板）+ 三个高频直达动作（截图翻译/OCR · 快捷翻译 · 去 Markdown） -->
     <div class="flex items-center gap-1 px-4 pb-2">
       <button
         class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors"
         :class="uiStore.activeTab === 'prompts'
           ? 'bg-primary/12 dark:bg-primary/20 text-primary'
           : 'text-muted hover:text-foreground dark:hover:text-foreground-dark hover:bg-surface/70 dark:hover:bg-surface-dark/70'"
-        @click="switchTab('prompts')"
+        @click="uiStore.setActiveTab('prompts')"
       >
         <AppIcon
           name="sparkles"
@@ -214,7 +194,7 @@ onMounted(() => {
         :class="uiStore.activeTab === 'clipboard'
           ? 'bg-primary/12 dark:bg-primary/20 text-primary'
           : 'text-muted hover:text-foreground dark:hover:text-foreground-dark hover:bg-surface/70 dark:hover:bg-surface-dark/70'"
-        @click="switchTab('clipboard')"
+        @click="uiStore.setActiveTab('clipboard')"
       >
         <AppIcon
           name="clipboard"
@@ -226,19 +206,43 @@ onMounted(() => {
           class="text-[10px] opacity-70"
         >({{ clipboardStore.entries.length }})</span>
       </button>
-      <button
-        class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors"
-        :class="uiStore.activeTab === 'toolbox'
-          ? 'bg-primary/12 dark:bg-primary/20 text-primary'
-          : 'text-muted hover:text-foreground dark:hover:text-foreground-dark hover:bg-surface/70 dark:hover:bg-surface-dark/70'"
-        @click="switchTab('toolbox')"
-      >
-        <AppIcon
-          name="scissors"
-          :size="11"
-        />
-        <span>{{ t('tabs.toolbox') }}</span>
-      </button>
+
+      <div class="ml-auto flex items-center gap-1">
+        <button
+          v-if="isTauri()"
+          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] text-muted hover:text-primary hover:bg-surface/80 dark:hover:bg-surface-dark/80 transition-colors"
+          :title="`${t('screenshot.hotkeyLabel')} (${settingsStore.ocrHotkey || 'Ctrl+Shift+Q'})`"
+          @click="triggerScreenshot"
+        >
+          <AppIcon
+            name="camera"
+            :size="12"
+          />
+          <span>{{ t('screenshot.toolbar.translate') }}/{{ t('screenshot.toolbar.ocr') }}</span>
+        </button>
+        <button
+          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] text-muted hover:text-primary hover:bg-surface/80 dark:hover:bg-surface-dark/80 transition-colors"
+          :title="`${t('translate.title')} (${settingsStore.translateHotkey || 'Ctrl+Alt+T'})`"
+          @click="triggerQuickTranslate"
+        >
+          <AppIcon
+            name="languages"
+            :size="12"
+          />
+          <span>{{ t('translate.translateNow') }}</span>
+        </button>
+        <button
+          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] text-muted hover:text-primary hover:bg-surface/80 dark:hover:bg-surface-dark/80 transition-colors"
+          :title="`${t('textClean.stripMarkdown')} (${settingsStore.markdownCleanHotkey || 'Ctrl+Shift+M'})`"
+          @click="emit('cleanMarkdown')"
+        >
+          <AppIcon
+            name="eraser"
+            :size="12"
+          />
+          <span>{{ t('textClean.stripMarkdown') }}</span>
+        </button>
+      </div>
     </div>
   </div>
 </template>

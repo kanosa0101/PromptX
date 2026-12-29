@@ -39,55 +39,25 @@ export interface ClipboardEntry {
   updatedAt: string
 }
 
-// 窗口唤起定位策略
-export type PopupPlacement = 'remember' | 'center' | 'edge' | 'cursor' | 'caret'
+// 窗口唤起定位策略（精简为最稳定直观的 3 种）
+export type PopupPlacement = 'remember' | 'center' | 'cursor'
 
-// 分应用粘贴定制规则
-export interface AppPasteRule {
-  id: string
-  appPattern: string
-  shortcutMode: 'auto' | 'ctrl_v' | 'ctrl_shift_v'
-  formatMode: 'follow' | 'plain'
-  delayMs: number
-}
+// 快捷翻译目标语言（auto 为智能中英互译）
+export type TranslateTargetLang = 'auto' | 'zh-CN' | 'zh-TW' | 'en' | 'ja' | 'ko'
 
-// 端到端加密 WebDAV 同步配置（密码与主加密口令仅在运行时由凭据库/本地安全存储提供）
-export interface WebDavSettings {
-  enabled: boolean
-  url: string
-  username: string
-  password: string
-  syncPassphrase: string
-  lastSyncAt?: string | null
-  lastSyncStatus?: string | null
-}
+// 截图默认动作
+export type ScreenshotAction = 'translate' | 'ocr'
 
-// 桌面悬浮贴纸载荷
+// 桌面悬浮贴纸载荷（兼容纯文本与截图图片贴纸）
 export interface StickerItem {
   id: string
   title: string
   content: string
+  imageDataUrl?: string
   opacity?: number
   zoom?: number
   pinnedAt?: string
 }
-
-// 本地确定性文本工具转换类型（独立于 AI 优化）
-export type TextTransformKind =
-  | 'clean_pdf_breaks'
-  | 'collapse_blank_lines'
-  | 'strip_markdown'
-  | 'clean_url'
-  | 'format_json'
-  | 'minify_json'
-  | 'snake_case'
-  | 'camel_case'
-  | 'pascal_case'
-  | 'kebab_case'
-  | 'upper_case'
-  | 'lower_case'
-  | 'dedupe_lines'
-  | 'sort_lines'
 
 // 导入结果（双端一致的导入返回）
 export interface ImportResult {
@@ -216,6 +186,12 @@ export interface AiSettings {
   optimizeThinking: boolean
   // 请求前自动可逆脱敏（掩码 API Key / JWT / 私有 IP / 邮箱 / 密钥连接串，返回后自动还原）
   aiPrivacyScrub?: boolean
+  // 快捷翻译默认目标语言
+  translateTargetLang?: TranslateTargetLang
+  // 截图 OCR / 截图翻译是否启用多模态视觉模型直出
+  visionOcrEnabled?: boolean
+  // 视觉模型名（留空则沿用 aiModel）
+  visionModel?: string
 }
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
@@ -227,14 +203,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   optimizeTemplate: '',
   optimizeThinking: false,
   aiPrivacyScrub: true,
-}
-
-export const DEFAULT_WEBDAV_SETTINGS: WebDavSettings = {
-  enabled: false,
-  url: '',
-  username: '',
-  password: '',
-  syncPassphrase: '',
-  lastSyncAt: null,
-  lastSyncStatus: null,
+  translateTargetLang: 'auto',
+  visionOcrEnabled: false,
+  visionModel: '',
 }

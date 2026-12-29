@@ -26,12 +26,24 @@ chrome.commands.onCommand.addListener(async (command) => {
     return
   }
 
-  if (command === 'open-toolbox') {
+  if (command === 'translate-selection') {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-    if (tab?.windowId) {
-      pendingPanelTab = 'toolbox'
+    if (tab?.id && tab.windowId) {
+      let text = ''
+      let hasEditableTarget = false
+      if (tab.url?.startsWith('http')) {
+        try {
+          const capture = await chrome.tabs.sendMessage(tab.id, { action: 'captureSelection' })
+          text = capture?.text || ''
+          hasEditableTarget = Boolean(capture?.hasEditableTarget)
+        } catch {
+          text = ''
+        }
+      }
+      pendingTranslate = { tabId: tab.id, hasEditableTarget, text }
+      lastTranslateContext = pendingTranslate
       chrome.sidePanel.open({ windowId: tab.windowId })
-      notifySidepanel({ action: 'px-open-toolbox' })
+      notifySidepanel({ action: 'px-translate-text', text, canReplace: hasEditableTarget })
     }
   }
 })
@@ -39,7 +51,16 @@ chrome.commands.onCommand.addListener(async (command) => {
 // Side Panel 连接状态（长连接端口，页面关闭即断开）
 // 优化结果「预览确认」仅在 Side Panel 打开时可用（MV3 无法凭代码打开面板）
 let sidepanelConnected = false
-let pendingPanelTab: 'toolbox' | null = null
+let pendingTranslate: {
+  tabId: number
+  hasEditableTarget: boolean
+  text: string
+} | null = null
+let lastTranslateContext: {
+  tabId: number
+  hasEditableTarget: boolean
+  text: string
+} | null = null
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name === 'promptx-sidepanel') {
@@ -116,10 +137,23 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       return false
     }
 
-    case 'px-consume-pending-tab': {
-      const tab = pendingPanelTab
-      pendingPanelTab = null
-      sendResponse({ tab })
+    case 'px-consume-pending-translate': {
+      const payload = pendingTranslate
+      pendingTranslate = null
+      sendResponse(payload)
+      return false
+    }
+
+    case 'px-translate-replace': {
+      const targetTabId = lastTranslateContext?.tabId
+      if (targetTabId && request.text) {
+        chrome.tabs
+          .sendMessage(targetTabId, { action: 'replaceSelection', text: request.text })
+          .then((res) => sendResponse({ success: Boolean(res?.success) }))
+          .catch(() => sendResponse({ success: false }))
+        return true
+      }
+      sendResponse({ success: false })
       return false
     }
 

@@ -4,7 +4,7 @@
       v-if="!showSpaceEditor && !showSettings && !showHelp && !showTemplateMarket"
       class="flex-1 min-h-0 flex flex-col"
     >
-      <!-- 搜索栏 + 工作区标签页（提示词 | 剪贴板 | 本地文本工具箱） -->
+      <!-- 搜索栏 + 精简双页签（提示词 | 剪贴板）+ 快捷翻译 / 去 Markdown -->
       <div class="search-bar">
         <div class="relative flex items-center">
           <AppIcon
@@ -21,8 +21,7 @@
             @input="onSearchInput"
           >
         </div>
-        <!-- 独立功能区切换标签（本地文本工具箱与 AI 严格分离） -->
-        <div class="flex items-center gap-1 mt-2">
+        <div class="flex items-center gap-1 mt-2 flex-wrap">
           <button
             class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors"
             :class="activeTab === 'prompts'
@@ -54,19 +53,30 @@
               :class="activeTab === 'clipboard' ? 'bg-white/25 text-white' : 'bg-black/5 dark:bg-white/10'"
             >{{ clipboardCount }}</span>
           </button>
-          <button
-            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors"
-            :class="activeTab === 'toolbox'
-              ? 'bg-primary text-white shadow-sm'
-              : 'bg-surface/70 dark:bg-surface-dark/70 text-muted hover:text-foreground dark:hover:text-foreground-dark'"
-            @click="uiStore.openToolbox(pageSelection)"
-          >
-            <AppIcon
-              name="scissors"
-              :size="12"
-            />
-            <span>{{ t('tabs.toolbox') }}</span>
-          </button>
+          <div class="ml-auto flex items-center gap-1">
+            <button
+              class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs bg-surface/70 dark:bg-surface-dark/70 text-muted hover:text-primary transition-colors"
+              :title="`${t('translate.title')} (Alt+Shift+T)`"
+              @click="openQuickTranslate(pageSelection)"
+            >
+              <AppIcon
+                name="languages"
+                :size="12"
+              />
+              <span>{{ t('translate.translateNow') }}</span>
+            </button>
+            <button
+              class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs bg-surface/70 dark:bg-surface-dark/70 text-muted hover:text-primary transition-colors"
+              :title="t('textClean.stripMarkdown')"
+              @click="cleanClipboardMarkdown()"
+            >
+              <AppIcon
+                name="eraser"
+                :size="12"
+              />
+              <span>{{ t('textClean.stripMarkdown') }}</span>
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-1.5 mt-2">
           <button
@@ -307,9 +317,9 @@
         />
       </template>
 
-      <!-- 视图 2：剪贴板历史 + 多选拼装 -->
+      <!-- 视图 2：轻量剪贴板历史 -->
       <div
-        v-else-if="activeTab === 'clipboard'"
+        v-else
         class="flex-1 min-h-0 flex flex-col"
       >
         <div class="flex items-center gap-1.5 px-2.5 py-2 border-b border-black/5 dark:border-white/5 shrink-0 flex-wrap">
@@ -344,42 +354,6 @@
           </button>
         </div>
 
-        <!-- 多选拼装条 -->
-        <div
-          v-if="selectedClipIds.length > 0"
-          class="flex items-center justify-between gap-1.5 px-2.5 py-1.5 bg-primary/10 dark:bg-primary/20 border-b border-primary/20 text-xs shrink-0 flex-wrap"
-        >
-          <span class="font-medium text-primary">
-            {{ t('clipboardHistory.selectedCount', { count: selectedClipIds.length }) }}
-          </span>
-          <div class="flex items-center gap-1">
-            <button
-              class="px-2 py-0.5 rounded bg-white dark:bg-background-dark border border-black/10 dark:border-white/10 hover:border-primary"
-              @click="assembleToPrompt"
-            >
-              {{ t('editor.newPrompt') }}
-            </button>
-            <button
-              class="px-2 py-0.5 rounded bg-white dark:bg-background-dark border border-black/10 dark:border-white/10 hover:border-primary"
-              @click="assembleToToolbox"
-            >
-              {{ t('clipboardHistory.sendToToolbox') }}
-            </button>
-            <button
-              class="px-2 py-0.5 rounded bg-primary text-white hover:bg-primary-hover"
-              @click="assembleToAi"
-            >
-              {{ t('clipboardHistory.sendToAi') }}
-            </button>
-            <button
-              class="px-1 py-0.5 text-muted hover:text-foreground"
-              @click="selectedClipIds = []"
-            >
-              {{ t('clipboardHistory.clearSelection') }}
-            </button>
-          </div>
-        </div>
-
         <div class="flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5">
           <div
             v-if="filteredClipboard.length === 0"
@@ -400,55 +374,46 @@
             v-for="entry in filteredClipboard"
             :key="entry.id"
             class="p-2 rounded-lg border border-black/5 dark:border-white/10 hover:bg-surface/60 dark:hover:bg-surface-dark/60"
-            :class="selectedClipIds.includes(entry.id) ? 'border-primary/50 bg-primary/5 dark:bg-primary/15' : ''"
           >
-            <div class="flex items-start gap-2">
-              <input
-                type="checkbox"
-                class="mt-1 shrink-0"
-                :checked="selectedClipIds.includes(entry.id)"
-                @change="toggleClipSelect(entry.id)"
-              >
-              <div
-                class="flex-1 min-w-0 cursor-pointer"
-                @click="useClipEntry(entry.text)"
-              >
-                <div class="flex items-center gap-1.5 text-[10px] text-muted mb-0.5">
-                  <AppIcon
-                    v-if="entry.pinned"
-                    name="pin"
-                    :size="10"
-                    class="text-primary"
-                  />
-                  <span
-                    v-if="entry.sourceApp"
-                    class="px-1 rounded bg-black/5 dark:bg-white/10 truncate max-w-[110px]"
-                  >{{ entry.sourceApp }}</span>
-                  <span class="ml-auto">{{ entry.createdAt.slice(11, 16) }}</span>
-                </div>
-                <p class="text-xs whitespace-pre-wrap break-words line-clamp-2">
-                  {{ entry.text }}
-                </p>
+            <div
+              class="cursor-pointer"
+              @click="useClipEntry(entry.text)"
+            >
+              <div class="flex items-center gap-1.5 text-[10px] text-muted mb-0.5">
+                <AppIcon
+                  v-if="entry.pinned"
+                  name="pin"
+                  :size="10"
+                  class="text-primary"
+                />
+                <span
+                  v-if="entry.sourceApp"
+                  class="px-1 rounded bg-black/5 dark:bg-white/10 truncate max-w-[110px]"
+                >{{ entry.sourceApp }}</span>
+                <span class="ml-auto">{{ entry.createdAt.slice(11, 16) }}</span>
               </div>
+              <p class="text-xs whitespace-pre-wrap break-words line-clamp-2">
+                {{ entry.text }}
+              </p>
             </div>
-            <div class="flex items-center gap-1.5 mt-1 pl-6 text-[11px] text-muted">
+            <div class="flex items-center gap-1.5 mt-1 text-[11px] text-muted flex-wrap">
+              <button
+                class="hover:text-primary"
+                @click="cleanClipboardMarkdown(entry.text)"
+              >
+                {{ t('textClean.stripMarkdown') }}
+              </button>
+              <button
+                class="hover:text-primary"
+                @click="openQuickTranslate(entry.text)"
+              >
+                {{ t('translate.translateNow') }}
+              </button>
               <button
                 class="hover:text-primary"
                 @click="promptStore.togglePinClipboardEntry(entry.id)"
               >
                 {{ entry.pinned ? t('clipboardHistory.unpin') : t('clipboardHistory.pin') }}
-              </button>
-              <button
-                class="hover:text-primary"
-                @click="uiStore.openToolbox(entry.text)"
-              >
-                {{ t('clipboardHistory.sendToToolbox') }}
-              </button>
-              <button
-                class="hover:text-primary"
-                @click="runLocalAiOptimize(entry.text)"
-              >
-                {{ t('clipboardHistory.sendToAi') }}
               </button>
               <button
                 class="ml-auto hover:text-foreground"
@@ -466,18 +431,6 @@
           </div>
         </div>
       </div>
-
-      <!-- 视图 3：独立本地文本工具箱（与 AI 优化严格解耦） -->
-      <TextToolboxPanel
-        v-else
-        class="flex-1 min-h-0 overflow-y-auto"
-        :initial-text="uiStore.toolboxInitialText || pageSelection"
-        :compact="true"
-        :show-sticker="false"
-        @copy="onToolboxCopy"
-        @paste="onToolboxPaste"
-        @send-to-ai="runLocalAiOptimize"
-      />
 
       <!-- AI 优化进行中（Side Panel 打开时由 background 推送） -->
       <div
@@ -576,6 +529,28 @@
       />
     </div>
 
+    <!-- 快捷翻译弹窗 -->
+    <TranslateOcrPanel
+      v-if="translateModal"
+      mode="translate"
+      :source-text="translateModal.sourceText"
+      :result-text="translateModal.resultText"
+      :target-lang="translateModal.targetLang"
+      :streaming="translateModal.streaming"
+      :error="translateModal.error"
+      :can-replace="translateModal.canReplace"
+      :show-sticker="false"
+      :compact="true"
+      @update:source-text="(v) => uiStore.patchTranslateModal({ sourceText: v })"
+      @update:target-lang="(v) => uiStore.patchTranslateModal({ targetLang: v })"
+      @translate="rerunExtensionTranslate"
+      @stop="stopExtensionTranslate"
+      @copy="copyClipText"
+      @replace="replaceWithTranslation"
+      @open-settings="openSettingsFromTranslate"
+      @close="stopExtensionTranslate(); uiStore.closeTranslateModal()"
+    />
+
     <!-- AI 优化结果预览 -->
     <OptimizePreviewPanel
       v-if="optimizePreviewData"
@@ -637,10 +612,10 @@ import { STORAGE_KEY, loadAppData } from '@/lib/storage'
 import { applyTheme } from '@/lib/theme'
 import { highlightMatches, searchClipboardEntries, truncate } from './composables/useSearch'
 import { clearDraft } from '@shared/draft'
-import { optimizeText, describeAiError } from '@/lib/ai'
+import { optimizeText, translateText, describeAiError } from '@/lib/ai'
+import { stripMarkdown } from '@shared/textClean'
 import { insertTextToActiveTab } from '@/lib/messaging'
-import { buildHistoryTitle } from '@shared/aiHistory'
-import type { Prompt } from '@/types'
+import type { Prompt, TranslateTargetLang } from '@/types'
 import VariableForm from './components/VariableForm.vue'
 import PromptEditor from './components/PromptEditor.vue'
 import SpaceEditor from './components/SpaceEditor.vue'
@@ -649,8 +624,8 @@ import HelpPanel from './components/HelpPanel.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import OptimizePreviewPanel from '@shared/ui/components/OptimizePreviewPanel.vue'
 import TemplateMarketPanel from '@shared/ui/components/TemplateMarketPanel.vue'
-import TextToolboxPanel from '@shared/ui/components/TextToolboxPanel.vue'
 import PromptPreviewPane from '@shared/ui/components/PromptPreviewPane.vue'
+import TranslateOcrPanel from '@shared/ui/components/TranslateOcrPanel.vue'
 import AppIcon from '@shared/ui/components/AppIcon.vue'
 import SpaceIcon from '@shared/ui/components/SpaceIcon.vue'
 import emptyPromptsImg from '@shared/ui/assets/empty-prompts.png'
@@ -747,22 +722,8 @@ const clipboardCount = computed(() => promptStore.clipboardHistory.length)
 const filteredClipboard = computed(() =>
   searchClipboardEntries(promptStore.clipboardHistory, localQuery.value),
 )
-
-const selectedClipIds = ref<string[]>([])
-const toggleClipSelect = (id: string) => {
-  const idx = selectedClipIds.value.indexOf(id)
-  if (idx >= 0) {
-    selectedClipIds.value.splice(idx, 1)
-  } else {
-    selectedClipIds.value.push(id)
-  }
-}
-
-const combineSelectedClips = () =>
-  selectedClipIds.value
-    .map((id) => promptStore.clipboardHistory.find((e) => e.id === id)?.text)
-    .filter((t): t is string => !!t)
-    .join('\n\n')
+const translateModal = computed(() => uiStore.translateModal)
+let translateController: AbortController | null = null
 
 const flashStatus = (kind: 'success' | 'clipboard') => {
   outputStatus.value = kind
@@ -803,32 +764,93 @@ const captureSelectionSnippet = async () => {
   }
 }
 
-const assembleToPrompt = async () => {
-  const combined = combineSelectedClips()
-  if (!combined) return
-  const created = await promptStore.createPrompt({
-    title: buildHistoryTitle(combined),
-    content: combined,
-    tags: [],
-    spaceId: promptStore.currentSpaceId,
+const cleanClipboardMarkdown = async (rawText?: string) => {
+  let text = rawText ?? ''
+  if (!text) {
+    text = pageSelection.value || (await navigator.clipboard.readText().catch(() => ''))
+  }
+  if (!text.trim()) return
+  const cleaned = stripMarkdown(text)
+  await navigator.clipboard.writeText(cleaned)
+  await promptStore.recordClipboardSnippet(cleaned, 'Markdown Cleaned')
+  flashStatus('clipboard')
+}
+
+const stopExtensionTranslate = () => {
+  translateController?.abort()
+  translateController = null
+  uiStore.patchTranslateModal({ streaming: false })
+}
+
+const openQuickTranslate = async (rawText = '', canReplace = false, overrideLang?: TranslateTargetLang) => {
+  translateController?.abort()
+  const controller = new AbortController()
+  translateController = controller
+
+  const appData = await loadAppData()
+  const lang = overrideLang || (appData.settings?.translateTargetLang as TranslateTargetLang) || 'auto'
+
+  uiStore.openTranslateModal({
+    sourceText: rawText,
+    resultText: '',
+    targetLang: lang,
+    streaming: Boolean(rawText.trim()),
+    error: '',
+    canReplace,
   })
-  selectedClipIds.value = []
-  uiStore.setActiveTab('prompts')
-  uiStore.openEditor(created)
+
+  if (!rawText.trim()) return
+
+  try {
+    const result = await translateText(
+      {
+        ...appData.settings,
+        aiPrivacyScrub: appData.settings?.aiPrivacyScrub ?? true,
+      },
+      rawText,
+      lang,
+      controller.signal,
+      (_d, full) => uiStore.patchTranslateModal({ resultText: full }),
+    )
+    uiStore.patchTranslateModal({ resultText: result, streaming: false })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (msg !== '已取消') {
+      uiStore.patchTranslateModal({ error: describeAiError(err, t), streaming: false })
+    }
+  } finally {
+    if (translateController === controller) {
+      translateController = null
+    }
+  }
 }
 
-const assembleToToolbox = () => {
-  const combined = combineSelectedClips()
-  if (!combined) return
-  selectedClipIds.value = []
-  uiStore.openToolbox(combined)
+const rerunExtensionTranslate = () => {
+  const m = uiStore.translateModal
+  if (!m) return
+  void openQuickTranslate(m.sourceText, m.canReplace, m.targetLang)
 }
 
-const assembleToAi = () => {
-  const combined = combineSelectedClips()
-  if (!combined) return
-  selectedClipIds.value = []
-  void runLocalAiOptimize(combined)
+const replaceWithTranslation = async (text: string) => {
+  try {
+    const res = await chrome.runtime.sendMessage({ action: 'px-translate-replace', text })
+    if (res?.success) {
+      flashStatus('success')
+    } else {
+      await navigator.clipboard.writeText(text)
+      flashStatus('clipboard')
+    }
+  } catch {
+    await navigator.clipboard.writeText(text)
+    flashStatus('clipboard')
+  }
+  uiStore.closeTranslateModal()
+}
+
+const openSettingsFromTranslate = () => {
+  stopExtensionTranslate()
+  uiStore.closeTranslateModal()
+  uiStore.openSettings()
 }
 
 const onPreviewPanePaste = async (prompt: Prompt, resolvedText?: string) => {
@@ -839,21 +861,6 @@ const onPreviewPanePaste = async (prompt: Prompt, resolvedText?: string) => {
 const onPreviewPaneCopy = async (prompt: Prompt, resolvedText?: string) => {
   await promptStore.selectAndOutput(prompt, { copyOnly: true, resolvedOverride: resolvedText })
   flashStatus('clipboard')
-}
-
-const onToolboxCopy = async (text: string) => {
-  await navigator.clipboard.writeText(text)
-  await promptStore.recordClipboardSnippet(text, 'Toolbox')
-  flashStatus('clipboard')
-}
-
-const onToolboxPaste = async (text: string) => {
-  const ok = await insertTextToActiveTab(text)
-  if (ok) {
-    flashStatus('success')
-  } else {
-    await onToolboxCopy(text)
-  }
 }
 
 // Side Panel 本地 AI 优化预览上下文（来自工具箱或剪贴板多选拼装）
@@ -1071,7 +1078,13 @@ const retryOptimize = () => {
 let nmUnlisten: (() => void) | undefined
 
 // background 的 AI 优化进度 / 预览推送（Side Panel 打开时才有接收方）
-const onRuntimeMessage = (message: { action?: string; text?: string; mode?: 'selection' | 'clipboard'; message?: string }) => {
+const onRuntimeMessage = (message: {
+  action?: string
+  text?: string
+  canReplace?: boolean
+  mode?: 'selection' | 'clipboard'
+  message?: string
+}) => {
   switch (message.action) {
     case 'px-optimize-start':
       uiStore.startAiOptimizing()
@@ -1086,13 +1099,12 @@ const onRuntimeMessage = (message: { action?: string; text?: string; mode?: 'sel
       uiStore.stopAiOptimizing()
       uiStore.openOptimizePreview(message.mode || 'selection', message.text || '')
       break
-    case 'px-open-toolbox':
-      uiStore.openToolbox(pageSelection.value)
+    case 'px-translate-text':
+      void openQuickTranslate(message.text || '', Boolean(message.canReplace))
       break
     case 'px-optimize-error':
       uiStore.stopAiOptimizing()
       uiStore.showAiError(message.message || '')
-      // 与桌面端一致：错误横幅 8 秒后自动消失
       window.setTimeout(() => uiStore.clearAiError(), 8000)
       break
   }
@@ -1106,7 +1118,6 @@ const onStorageChanged = (changes: Record<string, unknown>, area: string) => {
 }
 
 onMounted(async () => {
-  // 打开侧边栏时立即应用已保存的主题（否则每次重开都是亮色）
   await applyStoredTheme()
   window
     .matchMedia('(prefers-color-scheme: dark)')
@@ -1114,26 +1125,22 @@ onMounted(async () => {
 
   await promptStore.loadData()
   searchInputRef.value?.focus()
-  // 其他上下文（如 background 写入 AI 优化历史）改动存储时刷新列表
   chrome.storage.onChanged.addListener(onStorageChanged)
-  // 长连接端口：background 据此判断 Side Panel 是否打开（预览确认仅此时可用）
   chrome.runtime.connect({ name: 'promptx-sidepanel' })
   chrome.runtime.onMessage.addListener(onRuntimeMessage)
-  // 若通过工具箱专属快捷键打开面板，自动切到独立文本工具箱视图
   chrome.runtime
-    .sendMessage({ action: 'px-consume-pending-tab' })
-    .then((res?: { tab?: string | null }) => {
-      if (res?.tab === 'toolbox') {
-        uiStore.openToolbox(pageSelection.value)
+    .sendMessage({ action: 'px-consume-pending-translate' })
+    .then((res?: { text?: string; hasEditableTarget?: boolean } | null) => {
+      if (res && typeof res.text === 'string') {
+        void openQuickTranslate(res.text, Boolean(res.hasEditableTarget))
       }
     })
     .catch(() => {})
-  // 桌面端数据变更推送（NM 连接期间）→ 静默刷新列表
   nmUnlisten = onNmDataChanged(() => void promptStore.refreshFromStorage())
 })
 
-
 onUnmounted(() => {
+  stopExtensionTranslate()
   window.clearTimeout(searchDebounceTimer)
   chrome.runtime.onMessage.removeListener(onRuntimeMessage)
   nmUnlisten?.()

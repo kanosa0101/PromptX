@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
-import type { Settings } from '@/types'
+import type { Settings, ScreenshotAction, TranslateTargetLang, PopupPlacement } from '@/types'
 import { DEFAULT_SETTINGS } from '@/types'
 import { setLocale } from '@/i18n'
 import { isTauri } from '@/utils/isTauri'
@@ -10,7 +10,6 @@ interface SettingsRuntime {
   saveQueue: Promise<unknown>
 }
 
-// 挂在 store 实例外部，避免混入 Pinia $state 随 settings 序列化到后端
 const runtimeMap = new WeakMap<object, SettingsRuntime>()
 
 function getRuntime(store: object): SettingsRuntime {
@@ -42,14 +41,15 @@ export const useSettingsStore = defineStore('settings', {
     clipboardOptimizeHotkey: 'Ctrl+Shift+B',
     optimizePreview: false,
     aiPrivacyScrub: DEFAULT_SETTINGS.aiPrivacyScrub ?? true,
-    toolboxHotkey: DEFAULT_SETTINGS.toolboxHotkey ?? 'Ctrl+Shift+X',
+    translateHotkey: DEFAULT_SETTINGS.translateHotkey ?? 'Ctrl+Alt+T',
+    markdownCleanHotkey: DEFAULT_SETTINGS.markdownCleanHotkey ?? 'Ctrl+Shift+M',
     ocrHotkey: DEFAULT_SETTINGS.ocrHotkey ?? 'Ctrl+Shift+Q',
-    pasteQueueHotkey: DEFAULT_SETTINGS.pasteQueueHotkey ?? 'Ctrl+Shift+G',
-    popupPlacement: DEFAULT_SETTINGS.popupPlacement ?? 'remember',
-    capsuleEnabled: DEFAULT_SETTINGS.capsuleEnabled ?? false,
+    translateTargetLang: (DEFAULT_SETTINGS.translateTargetLang ?? 'auto') as TranslateTargetLang,
+    screenshotDefaultAction: (DEFAULT_SETTINGS.screenshotDefaultAction ?? 'translate') as ScreenshotAction,
+    visionOcrEnabled: DEFAULT_SETTINGS.visionOcrEnabled ?? false,
+    visionModel: DEFAULT_SETTINGS.visionModel ?? '',
+    popupPlacement: (DEFAULT_SETTINGS.popupPlacement ?? 'remember') as PopupPlacement,
     clipboardMonitorEnabled: DEFAULT_SETTINGS.clipboardMonitorEnabled ?? true,
-    appPasteRules: [...(DEFAULT_SETTINGS.appPasteRules ?? [])],
-    webdav: { ...(DEFAULT_SETTINGS.webdav!) },
   }),
 
   actions: {
@@ -98,8 +98,6 @@ export const useSettingsStore = defineStore('settings', {
         }
         try {
           if (isTauri()) {
-            // 后端 update_settings 要求完整 Settings 对象（整体替换），必须先合并出全量；
-            // 串行队列确保前一次 $patch 落地后再读 $state，防止并发保存用旧值冲掉刚写入的 API Key
             const full: Settings = { ...this.$state, ...updates }
             const saved = await invoke<Settings | undefined>('update_settings', { settings: full })
             this.$patch(saved && typeof saved === 'object' ? saved : updates)
@@ -138,7 +136,6 @@ export const useSettingsStore = defineStore('settings', {
       const isDark =
         this.theme === 'dark' ||
         (this.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-
       document.documentElement.classList.toggle('dark', isDark)
     },
 

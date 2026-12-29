@@ -175,9 +175,6 @@ pub fn start_clipboard_monitor(app: tauri::AppHandle) {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.emit("clipboard-history-updated", serde_json::json!({}));
                 }
-                if let Some(capsule) = app.get_webview_window("capsule") {
-                    let _ = capsule.emit("clipboard-pulse", serde_json::json!({}));
-                }
             }
         }
     });

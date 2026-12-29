@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "默认权限：主窗口、贴边胶囊与桌面贴纸跨窗口操作、剪贴板读写与图片 OCR、拖拽与自动更新",
-  "windows": ["main", "capsule", "sticker-*"],
+  "description": "默认权限：主窗口、拉框截图遮罩与置顶对照贴纸、剪贴板文字/图片读写、拖拽与自动更新",
+  "windows": ["main", "screenshot-overlay", "sticker-*"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
@@ -16,6 +16,7 @@
     "clipboard-manager:allow-read-text",
     "clipboard-manager:allow-write-text",
     "clipboard-manager:allow-read-image",
+    "clipboard-manager:allow-write-image",
     "updater:default",
     "process:allow-restart"
   ]

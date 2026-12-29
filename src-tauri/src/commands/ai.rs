@@ -9,7 +9,7 @@
 use crate::commands::clipboard::{simulate_copy, simulate_paste_with_mode};
 use crate::models::{Prompt, Space, AI_HISTORY_SPACE_ID};
 use crate::services::clipboard_monitor::suppress_capture_for;
-use crate::services::paste_rules::{foreground_process_name, resolve_paste_behavior};
+use crate::services::paste_rules::{foreground_process_name, should_use_ctrl_shift_v};
 use crate::AppState;
 use chrono::Utc;
 use parking_lot::Mutex;
@@ -302,25 +302,13 @@ async fn capture_inner(
 
 /// 前端 AI 优化成功后调用：贴回原位置并保存历史
 #[tauri::command]
-pub async fn optimize_apply_result(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    text: String,
-) -> Result<(), String> {
+pub async fn optimize_apply_result(app: tauri::AppHandle, text: String) -> Result<(), String> {
     debug_log(&format!("前端回调贴回: {} 字符", text.chars().count()));
     suppress_capture_for(1_500);
 
     app.clipboard()
         .write_text(&text)
         .map_err(|e| e.to_string())?;
-
-    let rules = {
-        let storage = state.storage.read();
-        storage
-            .load_arc()
-            .map(|d| d.settings.app_paste_rules.clone())
-            .unwrap_or_default()
-    };
 
     let session = OPTIMIZE_SESSION.lock().take();
     let (selected_text, foreground) = match &session {
@@ -353,8 +341,8 @@ pub async fn optimize_apply_result(
     ));
     tokio::time::sleep(Duration::from_millis(PASTE_DELAY_MS)).await;
     let target_process = foreground_process_name();
-    let behavior = resolve_paste_behavior(target_process.as_deref(), &rules);
-    simulate_paste_with_mode(behavior.use_ctrl_shift_v).map_err(|e| {
+    let use_ctrl_shift_v = should_use_ctrl_shift_v(target_process.as_deref());
+    simulate_paste_with_mode(use_ctrl_shift_v).map_err(|e| {
         debug_log(&format!("模拟粘贴失败: {}", e));
         format!("模拟按键失败: {}", e)
     })?;
@@ -362,6 +350,93 @@ pub async fn optimize_apply_result(
 
     // 保存历史（失败不影响主流程）
     save_ai_history(&app, &selected_text, &text);
+    Ok(())
+}
+
+/// 划词翻译记录的原前台窗口（用于译文「原位替换」）
+static TRANSLATE_FOREGROUND: Mutex<Option<isize>> = Mutex::new(None);
+
+/// 划词翻译快捷键入口：复用稳定选区截取链路，截取后立即还原原剪贴板，不污染剪贴板
+pub async fn capture_selection_for_translate(app: tauri::AppHandle) {
+    match capture_inner(&app).await {
+        Ok((selected, original, foreground)) => {
+            if let Some(orig) = original {
+                suppress_capture_for(900);
+                let _ = app.clipboard().write_text(&orig);
+            }
+            *TRANSLATE_FOREGROUND.lock() = foreground;
+            let _ = crate::commands::window::show_main_window_internal(&app);
+            let _ = emit_to_main(
+                &app,
+                "promptx-translate-captured",
+                serde_json::json!({
+                    "text": selected,
+                    "canReplace": true,
+                    "fromClipboard": false
+                }),
+            );
+        }
+        Err(CaptureError::FallbackToClipboard {
+            clipboard_text,
+            foreground,
+        }) => {
+            *TRANSLATE_FOREGROUND.lock() = foreground;
+            let _ = crate::commands::window::show_main_window_internal(&app);
+            let _ = emit_to_main(
+                &app,
+                "promptx-translate-captured",
+                serde_json::json!({
+                    "text": clipboard_text,
+                    "canReplace": false,
+                    "fromClipboard": true
+                }),
+            );
+        }
+        Err(CaptureError::Fatal(_)) => {
+            *TRANSLATE_FOREGROUND.lock() = None;
+            let _ = crate::commands::window::show_main_window_internal(&app);
+            let _ = emit_to_main(
+                &app,
+                "promptx-translate-captured",
+                serde_json::json!({
+                    "text": "",
+                    "canReplace": false,
+                    "fromClipboard": false
+                }),
+            );
+        }
+    }
+}
+
+/// 译文卡片「原位替换」：写回剪贴板 → 隐藏主窗口 → 恢复原窗口焦点 → 模拟粘贴
+#[tauri::command]
+pub async fn translate_replace_selection(
+    app: tauri::AppHandle,
+    text: String,
+) -> Result<(), String> {
+    suppress_capture_for(1_500);
+    app.clipboard()
+        .write_text(&text)
+        .map_err(|e| e.to_string())?;
+
+    let foreground = TRANSLATE_FOREGROUND.lock().take();
+    if let Some(window) = app.get_webview_window("main") {
+        if window.is_visible().unwrap_or(false) {
+            let _ = window.hide();
+            tokio::time::sleep(Duration::from_millis(120)).await;
+        }
+    }
+    if let Some(hwnd) = foreground {
+        let current = crate::utils::focus::foreground_window();
+        if current != Some(hwnd) {
+            let _ = crate::utils::focus::restore_focus(hwnd);
+            tokio::time::sleep(Duration::from_millis(120)).await;
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(PASTE_DELAY_MS)).await;
+    let target_process = foreground_process_name();
+    let use_ctrl_shift_v = should_use_ctrl_shift_v(target_process.as_deref());
+    simulate_paste_with_mode(use_ctrl_shift_v).map_err(|e| format!("模拟按键失败: {}", e))?;
     Ok(())
 }
 

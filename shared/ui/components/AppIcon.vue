@@ -47,6 +47,9 @@ export type AppIconName =
   | 'scissors'
   | 'sliders'
   | 'arrow-right'
+  | 'languages'
+  | 'camera'
+  | 'eraser'
 
 withDefaults(
   defineProps<{
@@ -372,6 +375,27 @@ withDefaults(
     <template v-else-if="name === 'arrow-right'">
       <path d="M5 12h14" />
       <path d="m13 6 6 6-6 6" />
+    </template>
+    <template v-else-if="name === 'languages'">
+      <path d="m5 8 6 6" />
+      <path d="m4 14 6-6 2-3" />
+      <path d="M2 5h12" />
+      <path d="M7 2h1" />
+      <path d="m22 22-5-10-5 10" />
+      <path d="M14 18h6" />
+    </template>
+    <template v-else-if="name === 'camera'">
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+      <circle
+        cx="12"
+        cy="13"
+        r="3.2"
+      />
+    </template>
+    <template v-else-if="name === 'eraser'">
+      <path d="m7 21-4.3-4.3a2 2 0 0 1 0-2.8L14 2.6a2 2 0 0 1 2.8 0l4.6 4.6a2 2 0 0 1 0 2.8L10.1 21" />
+      <path d="M22 21H7" />
+      <path d="m5 11 9 9" />
     </template>
   </svg>
 </template>

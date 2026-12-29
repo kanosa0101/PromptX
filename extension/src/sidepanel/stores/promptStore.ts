@@ -3,14 +3,13 @@
  */
 
 import { defineStore } from 'pinia'
-import { loadAppData, mutateAppData, saveAppData } from '@/lib/storage'
+import { loadAppData, mutateAppData } from '@/lib/storage'
 import { getSelectionFromActiveTab, insertTextToActiveTab } from '@/lib/messaging'
 import { parseVariables, replaceVariables, getCustomVariables, getSystemVariableValue } from '@/utils/variable'
 import { useSearch } from '@/sidepanel/composables/useSearch'
 import { DEFAULT_SETTINGS } from '@/types'
 import { useUiStore } from './uiStore'
 import type { ClipboardEntry, Prompt, Space, SearchResult } from '@/types'
-import type { SyncedVaultPayload } from '@shared/cryptoSync'
 
 export const usePromptStore = defineStore('prompt', {
   state: () => ({
@@ -405,21 +404,6 @@ export const usePromptStore = defineStore('prompt', {
     async clearUnpinnedClipboardEntries() {
       this.clipboardHistory = this.clipboardHistory.filter((e) => e.pinned)
       await this.saveClipboardHistory()
-    },
-
-    async applyWebDavMerged(merged: SyncedVaultPayload) {
-      const data = await loadAppData()
-      this.spaces = [...merged.spaces].sort((a, b) => a.order - b.order)
-      this.prompts = merged.prompts
-      if (Array.isArray(merged.clipboardHistory)) {
-        this.clipboardHistory = merged.clipboardHistory
-      }
-      await saveAppData({
-        ...data,
-        spaces: this.spaces,
-        prompts: this.prompts,
-        clipboardHistory: this.clipboardHistory,
-      })
     },
 
     /**

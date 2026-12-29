@@ -10,8 +10,6 @@ export const useClipboardStore = defineStore('clipboard', {
   state: () => ({
     entries: [] as ClipboardEntry[],
     searchQuery: '',
-    selectedIds: [] as string[],
-    queueIds: [] as string[],
     paused: false,
     loading: false,
     ocrRunning: false,
@@ -20,15 +18,6 @@ export const useClipboardStore = defineStore('clipboard', {
   getters: {
     filteredEntries(): ClipboardEntry[] {
       return searchClipboardEntries(this.entries, this.searchQuery)
-    },
-    selectedEntries(): ClipboardEntry[] {
-      const idSet = new Set(this.selectedIds)
-      return this.entries.filter((e) => idSet.has(e.id))
-    },
-    queuedEntries(): ClipboardEntry[] {
-      return this.queueIds
-        .map((id) => this.entries.find((e) => e.id === id))
-        .filter((e): e is ClipboardEntry => Boolean(e))
     },
   },
 
@@ -61,8 +50,6 @@ export const useClipboardStore = defineStore('clipboard', {
     },
 
     async deleteEntry(id: string) {
-      this.selectedIds = this.selectedIds.filter((x) => x !== id)
-      this.queueIds = this.queueIds.filter((x) => x !== id)
       if (!isTauri()) {
         this.entries = this.entries.filter((e) => e.id !== id)
         return
@@ -76,8 +63,6 @@ export const useClipboardStore = defineStore('clipboard', {
         return
       }
       this.entries = await invoke<ClipboardEntry[]>('clear_unpinned_clipboard')
-      this.selectedIds = []
-      this.queueIds = []
     },
 
     async toggleMonitorPaused() {
@@ -90,7 +75,7 @@ export const useClipboardStore = defineStore('clipboard', {
 
     async pasteText(text: string, plainOnly = false) {
       if (isTauri()) {
-        await invoke('paste_and_restore', { text, plainOnly })
+        await invoke('paste_and_restore', plainOnly ? { text, plainOnly: true } : { text })
       } else {
         await navigator.clipboard.writeText(text)
       }
@@ -107,58 +92,23 @@ export const useClipboardStore = defineStore('clipboard', {
       window.setTimeout(() => uiStore.clearAiNotice(), 2200)
     },
 
-    toggleSelect(id: string) {
-      if (this.selectedIds.includes(id)) {
-        this.selectedIds = this.selectedIds.filter((x) => x !== id)
-      } else {
-        this.selectedIds = [...this.selectedIds, id]
-      }
-    },
-
-    clearSelection() {
-      this.selectedIds = []
-    },
-
-    combineSelectedText(): string {
-      return this.selectedEntries.map((e) => e.text).join('\n\n---\n\n')
-    },
-
-    enqueue(id: string) {
-      if (!this.queueIds.includes(id)) {
-        this.queueIds = [...this.queueIds, id]
-      }
-    },
-
-    clearQueue() {
-      this.queueIds = []
-    },
-
-    async pasteNextInQueue() {
-      const uiStore = useUiStore()
-      while (this.queueIds.length > 0) {
-        const nextId = this.queueIds[0]
-        this.queueIds = this.queueIds.slice(1)
-        const item = this.entries.find((e) => e.id === nextId)
-        if (item) {
-          await this.pasteText(item.text, false)
-          return
-        }
-      }
-      uiStore.showAiNotice(t('clipboardHistory.queueEmpty'))
-      window.setTimeout(() => uiStore.clearAiNotice(), 2000)
-    },
-
     async runClipboardOcr(): Promise<string> {
       if (!isTauri()) {
         throw new Error(t('clipboardHistory.ocrFailed', { error: 'Browser web mode' }))
       }
       this.ocrRunning = true
       try {
-        const text = await invoke<string>('ocr_clipboard_image_cmd')
-        return text
+        return await invoke<string>('ocr_clipboard_image_cmd')
       } finally {
         this.ocrRunning = false
       }
+    },
+
+    async getClipboardImageDataUrl(): Promise<string> {
+      if (!isTauri()) {
+        throw new Error(t('clipboardHistory.ocrFailed', { error: 'Browser web mode' }))
+      }
+      return await invoke<string>('clipboard_image_to_data_url_cmd')
     },
   },
 })

@@ -7,7 +7,7 @@
  */
 
 import type { ExtensionAppData } from '@/types'
-import { DEFAULT_APP_DATA, DEFAULT_SETTINGS, DEFAULT_WEBDAV_SETTINGS } from '@/types'
+import { DEFAULT_APP_DATA, DEFAULT_SETTINGS } from '@/types'
 import type { ClipboardEntry, Prompt, Space } from '@shared/types'
 import { isNmConnected, nmRequest } from './nm'
 
@@ -21,17 +21,12 @@ export async function loadLocalAppData(): Promise<ExtensionAppData> {
     const result = await chrome.storage.local.get(STORAGE_KEY)
     if (result[STORAGE_KEY]) {
       const data = result[STORAGE_KEY] as ExtensionAppData
-      // 合并默认设置：兼容旧版本数据（补齐新增的 AI 脱敏、WebDAV 与剪贴板历史字段）
       return {
         ...data,
         clipboardHistory: Array.isArray(data.clipboardHistory) ? data.clipboardHistory : [],
         settings: {
           ...DEFAULT_SETTINGS,
           ...(data.settings || {}),
-          webdav: {
-            ...DEFAULT_WEBDAV_SETTINGS,
-            ...(data.settings?.webdav || {}),
-          },
         },
       }
     }

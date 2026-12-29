@@ -6,6 +6,10 @@ import {
   chatEndpoint,
   stripCodeFence,
   optimizeText,
+  translateText,
+  detectDefaultTargetLang,
+  visionOcrImage,
+  visionTranslateImage,
   testAiConnection,
   consumeSseLines,
   describeAiError,
@@ -339,5 +343,46 @@ describe('consumeSseLines', () => {
     const [delta, rest] = consumeSseLines('data: {broken\n\n')
     expect(delta).toBe('')
     expect(rest).toBe('')
+  })
+})
+
+describe('快捷翻译与视觉截图识别/翻译', () => {
+  it('detectDefaultTargetLang 中英自动互译判断正确', () => {
+    expect(detectDefaultTargetLang('今天天气很好')).toBe('en')
+    expect(detectDefaultTargetLang('Hello world, how are you?')).toBe('zh-CN')
+    expect(detectDefaultTargetLang('使用 PromptX 处理文档')).toBe('en')
+  })
+
+  it('translateText 使用低温 0.3 与独立翻译系统提示词', async () => {
+    vi.mocked(fetch).mockResolvedValue(okResponse('Hello world'))
+    const result = await translateText(CONFIG, '你好世界', 'auto')
+    expect(result).toBe('Hello world')
+    const body = await requestBodyOf(0)
+    expect(body.temperature).toBe(0.3)
+    const messages = body.messages as Array<{ role: string; content: string }>
+    expect(messages[0].content).toContain('English')
+    expect(messages[1].content).toBe('你好世界')
+  })
+
+  it('visionOcrImage 与 visionTranslateImage 发送 image_url 并支持视觉模型覆盖', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(okResponse('识别文字'))
+      .mockResolvedValueOnce(okResponse('Translated text'))
+
+    const cfg = { ...CONFIG, visionModel: 'gpt-4o-mini' }
+    const ocr = await visionOcrImage(cfg, 'data:image/png;base64,AAA=')
+    expect(ocr).toBe('识别文字')
+    const body1 = await requestBodyOf(0)
+    expect(body1.model).toBe('gpt-4o-mini')
+    expect((body1.messages as Array<{ content: unknown }>)[1].content).toEqual([
+      { type: 'text', text: '请提取这张图片里的全部文字：' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,AAA=' } },
+    ])
+
+    const trans = await visionTranslateImage(cfg, 'data:image/png;base64,BBB=', 'en')
+    expect(trans).toBe('Translated text')
+    const body2 = await requestBodyOf(1)
+    expect(body2.model).toBe('gpt-4o-mini')
+    expect(body2.temperature).toBe(0.3)
   })
 })

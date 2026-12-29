@@ -1,4 +1,4 @@
-//! 窗口、定位策略、双栏尺寸、贴边悬浮胶囊与桌面悬浮贴纸命令
+//! 窗口、定位策略（记住位置 / 居中 / 跟随鼠标）、双栏尺寸与置顶对照贴纸命令
 
 use crate::models::Position;
 use crate::AppState;
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
-/// 贴纸窗口共享内存注册表（避免超长文本经 URL query 传递截断）
+/// 贴纸窗口共享内存注册表（避免超长文本或图片 data URL 经 URL query 传递截断）
 static STICKER_REGISTRY: std::sync::LazyLock<Mutex<HashMap<String, StickerPayload>>> =
     std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -16,6 +16,8 @@ pub struct StickerPayload {
     pub id: String,
     pub title: String,
     pub content: String,
+    #[serde(rename = "imageDataUrl", skip_serializing_if = "Option::is_none")]
+    pub image_data_url: Option<String>,
 }
 
 /// 应用窗口透明度（通过 CSS 控制 webview 透明度）
@@ -33,7 +35,6 @@ pub fn show_main_window_internal(app: &AppHandle) -> Result<(), String> {
     if !window.is_visible().unwrap_or(false) {
         restore_window_position(&window, state.inner());
     }
-    on_main_shown(app);
     window.show().map_err(|e| e.to_string())?;
     window.set_focus().map_err(|e| e.to_string())
 }
@@ -57,7 +58,6 @@ pub fn set_main_window_mode(app: AppHandle, dual_pane: bool) -> Result<(), Strin
         .set_size(tauri::Size::Logical(tauri::LogicalSize::new(w, h)))
         .map_err(|e| e.to_string())?;
 
-    // 展开双栏后若右侧超出当前显示器边界，平滑拉回可视区域内
     if let (Ok(pos), Ok(size), Ok(Some(mon))) = (
         window.outer_position(),
         window.outer_size(),
@@ -81,7 +81,7 @@ pub fn set_main_window_mode(app: AppHandle, dual_pane: bool) -> Result<(), Strin
     Ok(())
 }
 
-/// 依据设置中的 `popupPlacement` 恢复或定位主窗口
+/// 依据设置中的 `popupPlacement` 恢复或定位主窗口（remember / center / cursor）
 pub fn restore_window_position(window: &tauri::WebviewWindow, state: &AppState) {
     let (placement, saved_position) = state
         .storage
@@ -97,17 +97,9 @@ pub fn restore_window_position(window: &tauri::WebviewWindow, state: &AppState) 
 
     match placement.as_str() {
         "center" => center_on_monitor(window),
-        "edge" => dock_near_right_edge(window),
         "cursor" => {
             if let Some((cx, cy)) = cursor_screen_pos() {
                 position_near_point(window, cx + 12, cy + 12);
-            } else {
-                center_on_monitor(window);
-            }
-        }
-        "caret" => {
-            if let Some((cx, cy)) = caret_or_cursor_pos() {
-                position_near_point(window, cx, cy + 8);
             } else {
                 center_on_monitor(window);
             }
@@ -146,43 +138,6 @@ fn cursor_screen_pos() -> Option<(i32, i32)> {
     None
 }
 
-#[cfg(target_os = "windows")]
-fn caret_or_cursor_pos() -> Option<(i32, i32)> {
-    use windows::Win32::Foundation::POINT;
-    use windows::Win32::Graphics::Gdi::ClientToScreen;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO,
-    };
-
-    unsafe {
-        let fg = GetForegroundWindow();
-        if !fg.0.is_null() {
-            let thread_id = GetWindowThreadProcessId(fg, None);
-            if thread_id != 0 {
-                let mut info = GUITHREADINFO {
-                    cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
-                    ..Default::default()
-                };
-                if GetGUIThreadInfo(thread_id, &mut info).is_ok() && !info.hwndCaret.0.is_null() {
-                    let mut pt = POINT {
-                        x: info.rcCaret.left,
-                        y: info.rcCaret.bottom,
-                    };
-                    if ClientToScreen(info.hwndCaret, &mut pt).as_bool() {
-                        return Some((pt.x, pt.y));
-                    }
-                }
-            }
-        }
-    }
-    cursor_screen_pos()
-}
-
-#[cfg(not(target_os = "windows"))]
-fn caret_or_cursor_pos() -> Option<(i32, i32)> {
-    None
-}
-
 fn position_near_point(window: &tauri::WebviewWindow, target_x: i32, target_y: i32) {
     let mon = monitor_containing(window, target_x, target_y)
         .or_else(|| window.current_monitor().ok().flatten());
@@ -199,24 +154,6 @@ fn position_near_point(window: &tauri::WebviewWindow, target_x: i32, target_y: i
         let max_y = mp.y + ms.height as i32 - ws.height as i32 - 8;
         let x = target_x.clamp(min_x, max_x.max(min_x));
         let y = target_y.clamp(min_y, max_y.max(min_y));
-        window
-            .set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }))
-            .unwrap_or_default();
-    } else {
-        center_on_monitor(window);
-    }
-}
-
-fn dock_near_right_edge(window: &tauri::WebviewWindow) {
-    if let Some(monitor) = window.current_monitor().ok().flatten() {
-        let mp = monitor.position();
-        let ms = monitor.size();
-        let ws = window.outer_size().unwrap_or(tauri::PhysicalSize {
-            width: 600,
-            height: 420,
-        });
-        let x = mp.x + ms.width as i32 - ws.width as i32 - 20;
-        let y = mp.y + ((ms.height.saturating_sub(ws.height)) / 3) as i32;
         window
             .set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }))
             .unwrap_or_default();
@@ -255,14 +192,11 @@ fn center_on_monitor(window: &tauri::WebviewWindow) {
     }
 }
 
-/// 隐藏窗口（先隐藏让用户无感，再后台保存位置；失焦事件处理器检测到
-/// 已隐藏会跳过，不会重复保存）
+/// 隐藏窗口（先隐藏让用户无感，再后台保存位置）
 #[tauri::command]
 pub fn hide_window(app: AppHandle) -> Result<(), String> {
     let window = app.get_webview_window("main").ok_or("Window not found")?;
     window.hide().map_err(|e| e.to_string())?;
-    on_main_hidden(&app);
-    // 位置保存含双 fsync，放后台线程执行，避免阻塞调用线程
     let app_bg = app.clone();
     tauri::async_runtime::spawn_blocking(move || save_position(&app_bg));
     Ok(())
@@ -277,7 +211,7 @@ pub fn open_devtools(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// 保存当前窗口位置（不依赖前端触发；失焦自动隐藏等内部路径共用）
+/// 保存当前窗口位置
 pub fn save_position(app: &AppHandle) {
     use tauri::Manager;
     if let Some(window) = app.get_webview_window("main") {
@@ -286,7 +220,6 @@ pub fn save_position(app: &AppHandle) {
     }
 }
 
-/// 内部函数：保存窗口位置到存储
 fn save_window_position_inner(window: &tauri::WebviewWindow, state: &State<'_, AppState>) {
     if let Ok(pos) = window.outer_position() {
         let storage = state.storage.write();
@@ -297,113 +230,27 @@ fn save_window_position_inner(window: &tauri::WebviewWindow, state: &State<'_, A
     }
 }
 
-// ===== 贴边悬浮胶囊 =====
+// ===== 桌面置顶对照贴纸（文本 / 截图图片） =====
 
-fn ensure_capsule_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
-    if let Some(w) = app.get_webview_window("capsule") {
-        return Some(w);
-    }
-    let builder = WebviewWindowBuilder::new(
-        app,
-        "capsule",
-        WebviewUrl::App("index.html?view=capsule".into()),
-    )
-    .title("PromptX Capsule")
-    .inner_size(46.0, 74.0)
-    .resizable(false)
-    .decorations(false)
-    .transparent(true)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .focused(false)
-    .visible(false);
-
-    let Ok(win) = builder.build() else {
-        return None;
-    };
-    if let Some(mon) = win.current_monitor().ok().flatten() {
-        let mp = mon.position();
-        let ms = mon.size();
-        let scale = mon.scale_factor();
-        let cap_w = (46.0 * scale) as i32;
-        let cap_h = (74.0 * scale) as i32;
-        let x = mp.x + ms.width as i32 - cap_w - 6;
-        let y = mp.y + (ms.height as i32 - cap_h) / 2;
-        let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }));
-    }
-    Some(win)
-}
-
-pub fn on_main_hidden(app: &AppHandle) {
-    let enabled = app
-        .state::<AppState>()
-        .storage
-        .read()
-        .load_arc()
-        .map(|d| d.settings.capsule_enabled)
-        .unwrap_or(false);
-    if enabled {
-        if let Some(cap) = ensure_capsule_window(app) {
-            let _ = cap.show();
-        }
-    } else if let Some(cap) = app.get_webview_window("capsule") {
-        let _ = cap.hide();
-    }
-}
-
-pub fn on_main_shown(app: &AppHandle) {
-    if let Some(cap) = app.get_webview_window("capsule") {
-        let _ = cap.hide();
-    }
-}
-
-pub fn sync_capsule_visibility(app: &AppHandle) {
-    let main_visible = app
-        .get_webview_window("main")
-        .and_then(|w| w.is_visible().ok())
-        .unwrap_or(false);
-    if main_visible {
-        on_main_shown(app);
-    } else {
-        on_main_hidden(app);
-    }
-}
-
-#[tauri::command]
-pub fn expand_from_capsule(app: AppHandle) -> Result<(), String> {
-    crate::commands::clipboard::capture_selection_on_wakeup(&app);
-    show_main_window_internal(&app)
-}
-
-// ===== 桌面置顶贴纸（Pin to Screen） =====
-
-#[tauri::command]
-pub fn open_sticker_window(
-    app: AppHandle,
+fn build_sticker_window(
+    app: &AppHandle,
     title: String,
-    content: String,
+    payload: StickerPayload,
+    width: f64,
+    height: f64,
 ) -> Result<String, String> {
-    let short_id = &uuid::Uuid::new_v4().simple().to_string()[..10];
-    let sticker_id = short_id.to_string();
+    let sticker_id = payload.id.clone();
     let label = format!("sticker-{}", sticker_id);
-
-    STICKER_REGISTRY.lock().insert(
-        sticker_id.clone(),
-        StickerPayload {
-            id: sticker_id.clone(),
-            title: title.clone(),
-            content,
-        },
-    );
+    STICKER_REGISTRY.lock().insert(sticker_id.clone(), payload);
 
     let url = WebviewUrl::App(format!("index.html?view=sticker&id={}", sticker_id).into());
-    let win = WebviewWindowBuilder::new(&app, &label, url)
+    let win = WebviewWindowBuilder::new(app, &label, url)
         .title(if title.is_empty() {
             "PromptX Sticker".to_string()
         } else {
             title
         })
-        .inner_size(320.0, 220.0)
+        .inner_size(width, height)
         .min_inner_size(200.0, 140.0)
         .resizable(true)
         .decorations(false)
@@ -416,6 +263,51 @@ pub fn open_sticker_window(
     let _ = win.show();
     let _ = win.set_focus();
     Ok(sticker_id)
+}
+
+#[tauri::command]
+pub fn open_sticker_window(
+    app: AppHandle,
+    title: String,
+    content: String,
+) -> Result<String, String> {
+    let short_id = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
+    build_sticker_window(
+        &app,
+        title.clone(),
+        StickerPayload {
+            id: short_id,
+            title,
+            content,
+            image_data_url: None,
+        },
+        320.0,
+        220.0,
+    )
+}
+
+/// 打开截图图片置顶贴纸（按图片尺寸自适应初始窗口大小）
+pub fn open_image_sticker_internal(
+    app: &AppHandle,
+    image_data_url: String,
+    width: u32,
+    height: u32,
+) -> Result<String, String> {
+    let short_id = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
+    let win_w = (width as f64).clamp(220.0, 900.0);
+    let win_h = ((height as f64) + 56.0).clamp(160.0, 680.0);
+    build_sticker_window(
+        app,
+        "置顶截图".to_string(),
+        StickerPayload {
+            id: short_id,
+            title: "置顶截图".to_string(),
+            content: String::new(),
+            image_data_url: Some(image_data_url),
+        },
+        win_w,
+        win_h,
+    )
 }
 
 #[tauri::command]

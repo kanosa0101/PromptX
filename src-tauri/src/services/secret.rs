@@ -18,8 +18,6 @@ pub trait ApiKeyStore: Send + Sync {
 #[cfg(target_os = "windows")]
 const SERVICE: &str = "PromptX";
 const USER: &str = "ai_api_key";
-const USER_WEBDAV_PASSWORD: &str = "webdav_password";
-const USER_WEBDAV_PASSPHRASE: &str = "webdav_passphrase";
 
 /// 串行化 Windows 凭据管理器访问：keyring-rs 文档注明同条目多线程并发读写不保序
 #[cfg(target_os = "windows")]
@@ -118,16 +116,6 @@ pub fn keychain() -> OsKeychainStore {
     OsKeychainStore::for_user(USER)
 }
 
-/// WebDAV 密码凭据实例
-pub fn webdav_password_store() -> OsKeychainStore {
-    OsKeychainStore::for_user(USER_WEBDAV_PASSWORD)
-}
-
-/// WebDAV E2EE 主口令凭据实例
-pub fn webdav_passphrase_store() -> OsKeychainStore {
-    OsKeychainStore::for_user(USER_WEBDAV_PASSPHRASE)
-}
-
 /// 将 key 存入钥匙串并回读校验，确认可被持久化读回后才返回 true。
 /// 避免存储层静默丢弃时仍清空 data.json 明文而丢失密钥；
 /// 若钥匙串中已保存完全相同的 key，则跳过冗余写入直接返回 true。
@@ -188,43 +176,6 @@ pub fn migrate_plaintext_key(data: &mut crate::models::AppData, store: &dyn ApiK
         return true;
     }
     false
-}
-
-/// 剥离全部本地凭据（AI API Key + WebDAV 密码 + WebDAV E2EE 口令）到系统钥匙串
-pub fn stash_all_secrets(mut settings: crate::models::Settings) -> crate::models::Settings {
-    settings = stash_api_key(settings, &keychain());
-
-    let pw_store = webdav_password_store();
-    if settings.webdav.password.is_empty() {
-        let _ = pw_store.delete();
-    } else if persist_key_verified(&settings.webdav.password, &pw_store) {
-        settings.webdav.password = String::new();
-    }
-
-    let pp_store = webdav_passphrase_store();
-    if settings.webdav.sync_passphrase.is_empty() {
-        let _ = pp_store.delete();
-    } else if persist_key_verified(&settings.webdav.sync_passphrase, &pp_store) {
-        settings.webdav.sync_passphrase = String::new();
-    }
-
-    settings
-}
-
-/// 读取并回填全部本地凭据到内存 Settings 视图
-pub fn attach_all_secrets(mut settings: crate::models::Settings) -> crate::models::Settings {
-    settings = attach_api_key(settings, &keychain());
-    if let Ok(Some(pw)) = webdav_password_store().load() {
-        if !pw.is_empty() {
-            settings.webdav.password = pw;
-        }
-    }
-    if let Ok(Some(pp)) = webdav_passphrase_store().load() {
-        if !pp.is_empty() {
-            settings.webdav.sync_passphrase = pp;
-        }
-    }
-    settings
 }
 
 #[cfg(test)]

@@ -1,15 +1,25 @@
 import { defineStore } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
 import { isTauri } from '@/utils/isTauri'
-import type { Prompt, Space } from '@/types'
+import type { Prompt, Space, TranslateTargetLang } from '@/types'
 
-export type DesktopTab = 'prompts' | 'clipboard' | 'toolbox'
+export type DesktopTab = 'prompts' | 'clipboard'
+
+export interface TranslateModalState {
+  mode: 'translate' | 'ocr' | 'screenshot-translate'
+  sourceText: string
+  resultText: string
+  targetLang: TranslateTargetLang
+  streaming: boolean
+  error: string
+  canReplace: boolean
+  imageDataUrl: string
+}
 
 export const useUiStore = defineStore('ui', {
   state: () => ({
     activeTab: 'prompts' as DesktopTab,
     dualPane: false,
-    toolboxInitialText: '',
     showSettings: false,
     showPromptEditor: false,
     showVariableForm: false,
@@ -25,23 +35,18 @@ export const useUiStore = defineStore('ui', {
     editingSpace: null as Space | null,
     aiError: '',
     systemNotice: '',
-    // AI 优化进行中（用户中途唤起窗口时展示进度条 + 取消按钮）
     aiOptimizing: false,
-    // AI 优化成功的短暂提示
     aiNotice: '',
-    // AI 优化流式增量（进行中横幅展示尾部片段）
     aiStreamText: '',
-    // 优化结果预览（optimizePreview 开启时：先展示，用户确认后再替换）
     optimizePreviewData: null as null | { mode: 'selection' | 'clipboard'; text: string; streaming: boolean },
-    // 截取选区未获取到但剪贴板有现有内容时的候选数据
     aiFallbackData: null as null | { text: string },
-    // 最近一次优化上下文（用于支持用户「重新生成」或「恢复原剪贴板」）
     lastOptimization: null as null | {
       originalText: string
       optimizedText: string
       mode: 'selection' | 'clipboard'
       originalClipboard?: string
     },
+    translateModal: null as TranslateModalState | null,
   }),
 
   actions: {
@@ -49,16 +54,27 @@ export const useUiStore = defineStore('ui', {
       this.activeTab = tab
     },
 
-    openToolbox(initialText = '') {
-      if (initialText) {
-        this.toolboxInitialText = initialText
+    openTranslateModal(initial: Partial<TranslateModalState> & { mode: TranslateModalState['mode']; targetLang: TranslateTargetLang }) {
+      this.translateModal = {
+        mode: initial.mode,
+        sourceText: initial.sourceText ?? '',
+        resultText: initial.resultText ?? '',
+        targetLang: initial.targetLang,
+        streaming: initial.streaming ?? false,
+        error: initial.error ?? '',
+        canReplace: initial.canReplace ?? false,
+        imageDataUrl: initial.imageDataUrl ?? '',
       }
-      this.showSettings = false
-      this.showHelp = false
-      this.showTemplateMarket = false
-      this.showPromptEditor = false
-      this.showSpaceEditor = false
-      this.activeTab = 'toolbox'
+    },
+
+    patchTranslateModal(updates: Partial<TranslateModalState>) {
+      if (this.translateModal) {
+        Object.assign(this.translateModal, updates)
+      }
+    },
+
+    closeTranslateModal() {
+      this.translateModal = null
     },
 
     async toggleDualPane(force?: boolean) {
@@ -90,6 +106,7 @@ export const useUiStore = defineStore('ui', {
     clearLastOptimization() {
       this.lastOptimization = null
     },
+
     showSystemNotice(message: string) {
       this.systemNotice = message
     },
@@ -206,7 +223,6 @@ export const useUiStore = defineStore('ui', {
       this.editingSpace = null
     },
 
-    // 确认对话框
     openConfirmDialog(message: string, callback: () => void, title?: string) {
       this.confirmDialogMessage = message
       this.confirmDialogTitle = title || ''

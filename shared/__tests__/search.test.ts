@@ -117,7 +117,7 @@ describe('truncate', () => {
   })
 })
 
-describe('五维检索与剪贴板历史搜索', () => {
+describe('精简检索与剪贴板历史搜索', () => {
   const spaces: Space[] = [
     {
       id: 'space_default',
@@ -159,16 +159,9 @@ describe('五维检索与剪贴板历史搜索', () => {
     }),
   ]
 
-  it('支持 tag:/space:/fav:/pin:/has:var 与 /regex/ 检索', () => {
-    expect(searchPrompts(prompts, 'tag:ts', undefined, { spaces }).map((p) => p.id)).toEqual(['p1'])
-    expect(searchPrompts(prompts, 'space:工作', 'space_default', { spaces }).map((p) => p.id)).toEqual(['p1'])
-    expect(searchPrompts(prompts, 'is:fav').map((p) => p.id)).toEqual(['p1'])
-    expect(searchPrompts(prompts, 'pin:true').map((p) => p.id)).toEqual(['p2'])
-    expect(searchPrompts(prompts, 'has:var').map((p) => p.id)).toEqual(['p2'])
-
-    const regexHits = searchPrompts(prompts, '/TS\\d+/')
-    expect(regexHits.map((p) => p.id)).toEqual(['p1'])
-    expect(regexHits[0].matches?.[0].key).toBe('content')
+  it('按关键词与空间直觉过滤（无复杂极客语法）', () => {
+    expect(searchPrompts(prompts, '报错', 'space_work', { spaces }).map((p) => p.id)).toEqual(['p1'])
+    expect(searchPrompts(prompts, 'ywrs', 'space_default').map((p) => p.id)).toEqual(['p2'])
   })
 
   it('置顶项排在收藏项前面', () => {
@@ -176,18 +169,18 @@ describe('五维检索与剪贴板历史搜索', () => {
     expect(sorted.map((p) => p.id)).toEqual(['p2', 'p1'])
   })
 
-  it('剪贴板历史支持 app: 前缀、拼音与正则搜索', () => {
+  it('剪贴板历史支持关键词、拼音与置顶优先排序', () => {
     const clips: ClipboardEntry[] = [
       {
         id: 'c1',
-        text: 'docker compose up -d',
-        sourceApp: 'WindowsTerminal.exe',
+        text: 'meeting notes tomorrow',
+        sourceApp: 'WINWORD.EXE',
         createdAt: '2026-12-01T10:00:00.000Z',
         updatedAt: '2026-12-01T10:00:00.000Z',
       },
       {
         id: 'c2',
-        text: '数据库连接异常错误',
+        text: '项目进度汇报文档',
         sourceApp: 'Code.exe',
         pinned: true,
         createdAt: '2026-12-01T09:00:00.000Z',
@@ -195,9 +188,8 @@ describe('五维检索与剪贴板历史搜索', () => {
       },
     ]
 
-    expect(searchClipboardEntries(clips, 'app:terminal').map((c) => c.id)).toEqual(['c1'])
-    expect(searchClipboardEntries(clips, 'pin:true').map((c) => c.id)).toEqual(['c2'])
-    expect(searchClipboardEntries(clips, '/compose\\s+up/').map((c) => c.id)).toEqual(['c1'])
-    expect(searchClipboardEntries(clips, 'shujuku').map((c) => c.id)).toEqual(['c2'])
+    expect(searchClipboardEntries(clips, '').map((c) => c.id)).toEqual(['c2', 'c1'])
+    expect(searchClipboardEntries(clips, 'notes').map((c) => c.id)).toEqual(['c1'])
+    expect(searchClipboardEntries(clips, 'jindu').map((c) => c.id)).toEqual(['c2'])
   })
 })

@@ -1,6 +1,6 @@
 [package]
 name = "promptx"
-version = "2.1.0"
+version = "2.2.0"
 description = "A lightweight AI prompt clipboard tool"
 authors = ["PromptX Team"]
 edition = "2021"
@@ -28,12 +28,9 @@ enigo = "0.3"
 tokio = { version = "1", features = ["time"] }
 # 跨进程文件锁：Native Messaging host 与主进程串行化 data.json 读改写
 fs4 = "0.12"
-# 端到端加密（Argon2id + XChaCha20-Poly1305）及 WebDAV 客户端
-argon2 = "0.5"
-chacha20poly1305 = "0.10"
+# Base64 与 PNG 编码（截图遮罩预览、视觉大模型与图片贴纸）
 base64 = "0.22"
-getrandom = "0.2"
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+png = "0.18"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [

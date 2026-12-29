@@ -102,7 +102,7 @@ const appVersion = chrome.runtime.getManifest().version
 const shortcuts = [
   { keys: 'Alt+Space', desc: t('help.extOpenPanel') },
   { keys: 'Ctrl+Shift+P', desc: t('help.extOpenPanelAlt') },
-  { keys: 'Alt+Shift+X', desc: t('windowSettings.toolboxHotkey') },
+  { keys: 'Alt+Shift+T', desc: t('translate.title') },
   { keys: 'Ctrl+\\', desc: t('preview.toggleDualPane') },
   { keys: '↑ / ↓', desc: t('help.extNavigate') },
   { keys: 'Enter / Ctrl+Enter', desc: `${t('help.extOutput')} / ${t('preview.copyOnly')}` },

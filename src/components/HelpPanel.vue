@@ -61,6 +61,18 @@ const handleClose = () => {
           <span class="font-mono bg-surface dark:bg-surface-dark px-2 py-0.5 rounded">{{ settingsStore.globalHotkey }}</span>
         </div>
         <div class="flex justify-between">
+          <span class="text-muted">{{ t('translate.hotkeyLabel') }}</span>
+          <span class="font-mono bg-surface dark:bg-surface-dark px-2 py-0.5 rounded">{{ settingsStore.translateHotkey || 'Ctrl+Alt+T' }}</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-muted">{{ t('windowSettings.ocrHotkey') }}</span>
+          <span class="font-mono bg-surface dark:bg-surface-dark px-2 py-0.5 rounded">{{ settingsStore.ocrHotkey || 'Ctrl+Shift+Q' }}</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-muted">{{ t('windowSettings.markdownCleanHotkey') }}</span>
+          <span class="font-mono bg-surface dark:bg-surface-dark px-2 py-0.5 rounded">{{ settingsStore.markdownCleanHotkey || 'Ctrl+Shift+M' }}</span>
+        </div>
+        <div class="flex justify-between">
           <span class="text-muted">{{ t('help.newPrompt') }}</span>
           <span class="font-mono bg-surface dark:bg-surface-dark px-2 py-0.5 rounded">Ctrl + N</span>
         </div>

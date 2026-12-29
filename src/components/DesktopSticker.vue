@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * 桌面置顶悬浮贴纸窗口（index.html?view=sticker&id=<id>）
- * 支持盲拖顶栏、滚轮字体缩放（0.75~2.0）、Ctrl+滚轮调透明度（0.35~1.0）、一键复制与 Esc/双击关闭。
+ * 桌面置顶对照贴纸窗口（index.html?view=sticker&id=<id>）
+ * 支持文本对照与截图区域图片贴图；Ctrl+滚轮调透明度、Alt+滚轮缩放、双击/Esc 关闭。
  */
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -12,6 +12,7 @@ interface StickerPayload {
   id: string
   title: string
   content: string
+  imageDataUrl?: string
 }
 
 const { t } = useI18n()
@@ -21,6 +22,7 @@ const stickerId = params.get('id') || ''
 
 const title = ref(t('stickers.title'))
 const content = ref('')
+const imageDataUrl = ref('')
 const zoom = ref(1)
 const opacity = ref(0.95)
 const copied = ref(false)
@@ -47,7 +49,7 @@ const handleWheel = (e: WheelEvent) => {
     e.preventDefault()
     const delta = e.deltaY < 0 ? 0.08 : -0.08
     opacity.value = Math.min(1, Math.max(0.35, Number((opacity.value + delta).toFixed(2))))
-  } else if (e.altKey) {
+  } else if (e.altKey && !imageDataUrl.value) {
     e.preventDefault()
     const delta = e.deltaY < 0 ? 0.1 : -0.1
     zoom.value = Math.min(2, Math.max(0.75, Number((zoom.value + delta).toFixed(2))))
@@ -67,7 +69,8 @@ onMounted(async () => {
     const payload = await invoke<StickerPayload | null>('get_sticker_payload', { id: stickerId }).catch(() => null)
     if (payload) {
       title.value = payload.title || t('stickers.title')
-      content.value = payload.content
+      content.value = payload.content || ''
+      imageDataUrl.value = payload.imageDataUrl || ''
     }
   }
 })
@@ -101,6 +104,7 @@ onUnmounted(() => {
       </div>
       <div class="flex items-center gap-1 shrink-0">
         <button
+          v-if="!imageDataUrl"
           class="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 text-muted hover:text-primary transition-colors"
           :title="copied ? t('stickers.copied') : t('stickers.copyText')"
           @click="copyContent"
@@ -123,7 +127,21 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div class="flex-1 min-h-0 overflow-y-auto p-3">
+    <div
+      v-if="imageDataUrl"
+      class="flex-1 min-h-0 flex items-center justify-center p-1.5 bg-black/5 dark:bg-black/30 overflow-hidden"
+    >
+      <img
+        :src="imageDataUrl"
+        alt=""
+        draggable="false"
+        class="max-w-full max-h-full object-contain rounded"
+      >
+    </div>
+    <div
+      v-else
+      class="flex-1 min-h-0 overflow-y-auto p-3"
+    >
       <pre
         class="whitespace-pre-wrap break-words font-sans leading-relaxed select-text"
         :style="{ fontSize: `${Math.round(13 * zoom)}px` }"
